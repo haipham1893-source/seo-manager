@@ -9,11 +9,11 @@ import { ConflictError, NotFoundError, WebsitesRepo } from "./repos/websites.js"
 import type { Vault } from "./security/vault.js";
 import type { DeviceInfo } from "./sync/device.js";
 import { outboxStats, SyncWriter } from "./sync/outbox.js";
-
-export const APP_VERSION = "0.1.0";
+import { findUpdateSource, GithubError } from "./updates/github.js";
 
 export interface AppDeps {
-  config: Pick<AppConfig, "appToken">;
+  config: Pick<AppConfig, "appToken"> & Partial<Pick<AppConfig, "appVersion" | "supervisorToken" | "updateRepo" | "githubApiBase">>;
+  fetchImpl?: typeof fetch;
   opened: OpenedDb;
   device: DeviceInfo;
   vault: Vault;
@@ -28,6 +28,7 @@ const websiteCreate = z.object({
   priority: z.number().int().min(1).max(3).optional(),
 });
 const websitePatch = websiteCreate.partial();
+const updateTokenBody = z.object({ token: z.string().trim().max(500) });
 const passphraseBody = z.object({ passphrase: z.string().min(12).max(500), salt: z.string().optional() });
 
 function tokenOk(expected: string, got: unknown): boolean {
@@ -61,7 +62,7 @@ export function buildApp(deps: AppDeps) {
 
   app.get("/health", async () => ({
     ok: true,
-    version: APP_VERSION,
+    version: deps.config.appVersion ?? "0.0.0-dev",
     schemaVersion: SCHEMA_VERSION,
     deviceId: deps.device.deviceId,
   }));
@@ -87,6 +88,37 @@ export function buildApp(deps: AppDeps) {
     const body = passphraseBody.parse(req.body);
     const r = await deps.vault.setSyncPassphrase(body.passphrase, body.salt);
     return { recoveryCode: r.recoveryCode, salt: r.saltB64 };
+  });
+
+  // --- Updates (R13). The GitHub token lives in the Vault; only the Rust shell can read it back.
+  const UPDATE_SECRET = ["app", "updates", "github_token"] as const;
+  const updateToken = () => deps.vault.getSecret(...UPDATE_SECRET) || null;
+  app.get("/updates/settings", async () => ({ repo: deps.config.updateRepo ?? "", tokenSet: updateToken() !== null }));
+  app.put("/updates/token", async (req) => {
+    const { token } = updateTokenBody.parse(req.body);
+    deps.vault.putSecret(...UPDATE_SECRET, token);
+    return { tokenSet: token.length > 0 };
+  });
+  app.get("/internal/update-source", async (req, reply) => {
+    if (!deps.config.supervisorToken || !tokenOk(deps.config.supervisorToken, req.headers["x-supervisor-token"])) {
+      return reply.code(403).send({ error: "forbidden" });
+    }
+    const token = updateToken();
+    try {
+      const src = await findUpdateSource({
+        apiBase: deps.config.githubApiBase ?? "https://api.github.com",
+        repo: deps.config.updateRepo ?? "",
+        token,
+        fetchImpl: deps.fetchImpl,
+      });
+      return { source: src, authorization: src && token ? `Bearer ${token}` : null };
+    } catch (e) {
+      if (e instanceof GithubError) {
+        deps.logger.warn({ kind: e.kind, msg: e.message }, "update lookup failed");
+        return reply.code(502).send({ error: `github_${e.kind}` });
+      }
+      throw e;
+    }
   });
 
   return app;

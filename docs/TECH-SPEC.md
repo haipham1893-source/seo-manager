@@ -1,4 +1,4 @@
-# TECH-SPEC — phiên bản 2.1 (10/12/2026)
+# TECH-SPEC — phiên bản 2.2 (10/12/2026)
 
 Thiết kế đầy đủ (kiến trúc, đồng bộ, job queue, kiểm thử I1–I4 và Test 1–10, database, GSC/SERP, Claude, WordPress, rủi ro, kế hoạch 10 giai đoạn):
 **Claude Doc: https://claude.ai/artifact/VBy4fRrU4EhQgqhXY6pwQy**
@@ -20,3 +20,6 @@ File này chỉ ghi các quyết định kỹ thuật phát sinh khi code, theo 
 | D9 | Hai khóa: khóa máy ngẫu nhiên (mã hóa bí mật trong DB) và khóa đồng bộ Argon2id từ cụm mật khẩu + salt chung | Chỉ dùng DPAPI | DPAPI gắn với một máy, máy kia không giải mã được. |
 | D10 | Bí mật mã hóa có AAD = `entity/id/tên`, không chép được sang bản ghi khác | Không dùng AAD | Chặn tráo ciphertext giữa các site. |
 | D11 | Shell Rust tự khởi động lại sidecar, lùi 0,5 → 10 giây, quá 5 lần trong 60 giây thì dừng | Không tự khởi động lại | Tiêu chí giai đoạn 1. |
+| D12 | Cập nhật bằng `tauri-plugin-updater`, bản cài NSIS ký minisign; khóa riêng chỉ nằm trong GitHub Secrets, khóa công khai trong `tauri.conf.json` | Tự viết tải-và-chạy installer | Có kiểm chữ ký sẵn; app chỉ cài bản do CI của sếp ký. Mất khóa riêng → phải cài tay một lần với khóa mới. |
+| D13 | Nguồn cập nhật: GitHub Releases của repo riêng tư. Backend tìm release mới nhất + asset `latest.json` bằng mã đọc GitHub (fine-grained, chỉ Contents: Read của repo seo-manager) lưu trong Vault; shell Rust lấy mã qua `/internal/update-source` có `x-supervisor-token` (chỉ Rust biết, webview không thấy) rồi gửi kèm header `Authorization` + `Accept: application/octet-stream` tới API asset. Repo công khai thì không cần mã, cùng một code | Repo công khai bắt buộc; host file trên VPS/n8n; Drive | Miễn phí, giữ kín mã nguồn, không đụng n8n. reqwest bỏ `Authorization` khi GitHub chuyển hướng sang máy chủ lưu file. |
+| D14 | Phát hành: `node scripts/set-version.mjs X.Y.Z` → ghi `docs/release-notes/vX.Y.Z.md` → tag `vX.Y.Z` → CI build, ký, `scripts/publish-release.mjs` tạo release nháp, tải lên `.exe` + `latest.json`, rồi mới công bố. Phiên bản một nguồn: `tauri.conf.json`; backend nhận qua `SEO_APP_VERSION` | Sửa tay nhiều file | Release dở dang không bao giờ thành "latest". NSIS cài theo user (`currentUser`), updater chạy chế độ `passive` (không hỏi UAC). |

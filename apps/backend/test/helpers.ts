@@ -13,7 +13,7 @@ export function tmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "seo-test-"));
 }
 
-export async function makeApp(opts: { token?: string; dir?: string } = {}) {
+export async function makeApp(opts: { token?: string; dir?: string; supervisorToken?: string; fetchImpl?: typeof fetch } = {}) {
   await cryptoReady();
   const dir = opts.dir ?? tmpDir();
   const opened = openDatabase(path.join(dir, "app.db"));
@@ -21,6 +21,6 @@ export async function makeApp(opts: { token?: string; dir?: string } = {}) {
   const store = new MemorySecretStore();
   const vault = new Vault(opened.db, store, true);
   await vault.init();
-  const app = buildApp({ config: { appToken: opts.token ?? "" }, opened, device, vault, logger: pino({ level: "silent" }) });
+  const app = buildApp({ config: { appToken: opts.token ?? "", supervisorToken: opts.supervisorToken ?? "", updateRepo: "acme/app", githubApiBase: "https://gh.test" }, fetchImpl: opts.fetchImpl, opened, device, vault, logger: pino({ level: "silent" }) });
   return { app, opened, device, vault, store, dir };
 }

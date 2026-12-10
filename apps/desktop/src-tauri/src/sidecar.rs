@@ -33,23 +33,31 @@ pub struct BackendInfo {
 pub struct Launch {
     pub node: PathBuf,
     pub entry: PathBuf,
+    pub app_version: String,
 }
 
 /// Release: bundled node.exe + bundled backend under the resource dir.
 /// Debug: `node` from PATH + apps/backend/dist/server.cjs from the repo.
 pub fn resolve_launch(app: &AppHandle) -> Result<Launch, Box<dyn std::error::Error>> {
+    let app_version = app.package_info().version.to_string();
     if cfg!(debug_assertions) {
         let entry = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../backend/dist/server.cjs");
-        return Ok(Launch { node: PathBuf::from("node"), entry });
+        return Ok(Launch { node: PathBuf::from("node"), entry, app_version });
     }
     let res = app.path().resource_dir()?;
     let node = if cfg!(windows) { res.join("node").join("node.exe") } else { res.join("node").join("node") };
-    Ok(Launch { node, entry: res.join("backend").join("server.cjs") })
+    Ok(Launch { node, entry: res.join("backend").join("server.cjs"), app_version })
+}
+
+fn random_hex() -> String {
+    let bytes: [u8; 32] = rand::rng().random();
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 pub struct Sidecar {
     launch: Launch,
     token: String,
+    supervisor_token: String,
     info: Mutex<Option<BackendInfo>>,
     child: Mutex<Option<Child>>,
     stdin: Mutex<Option<ChildStdin>>,
@@ -59,17 +67,27 @@ pub struct Sidecar {
 
 impl Sidecar {
     pub fn new(launch: Launch) -> Self {
-        let bytes: [u8; 32] = rand::rng().random();
-        let token = bytes.iter().map(|b| format!("{b:02x}")).collect();
         Self {
             launch,
-            token,
+            token: random_hex(),
+            supervisor_token: random_hex(),
             info: Mutex::new(None),
             child: Mutex::new(None),
             stdin: Mutex::new(None),
             stopping: AtomicBool::new(false),
             restarts: AtomicU32::new(0),
         }
+    }
+
+    /// Known only to this process; lets us read secrets the webview must not see (see updater.rs).
+    pub fn supervisor_token(&self) -> &str {
+        &self.supervisor_token
+    }
+
+    /// Start supervising again after `shutdown` (used when an update install fails).
+    pub fn resume(self: Arc<Self>) {
+        self.stopping.store(false, Ordering::SeqCst);
+        self.start();
     }
 
     pub fn info(&self) -> Option<BackendInfo> {
@@ -111,6 +129,8 @@ impl Sidecar {
         cmd.arg(&self.launch.entry)
             .env("SEO_APP_TOKEN", &self.token)
             .env("SEO_EXIT_ON_STDIN_CLOSE", "1")
+            .env("SEO_SUPERVISOR_TOKEN", &self.supervisor_token)
+            .env("SEO_APP_VERSION", &self.launch.app_version)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
@@ -150,6 +170,7 @@ impl Sidecar {
     /// Close stdin so the backend shuts down cleanly; kill it if it does not exit in time.
     pub fn shutdown(&self) {
         self.stopping.store(true, Ordering::SeqCst);
+        *self.info.lock().unwrap() = None;
         drop(self.stdin.lock().unwrap().take());
         let deadline = Instant::now() + SHUTDOWN_GRACE;
         loop {

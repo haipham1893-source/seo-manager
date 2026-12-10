@@ -1,4 +1,4 @@
-# PRD — phiên bản 2.1 (10/12/2026)
+# PRD — phiên bản 2.2 (10/12/2026)
 
 Bối cảnh, người dùng, luồng sử dụng và toàn bộ phạm vi: xem Claude Doc thiết kế v2.0 (link trong TECH-SPEC). File này giữ bảng yêu cầu có mã và tiêu chí nghiệm thu để code và test bám theo. Yêu cầu của các giai đoạn sau sẽ được thêm khi tới giai đoạn đó.
 
@@ -18,6 +18,7 @@ Bối cảnh, người dùng, luồng sử dụng và toàn bộ phạm vi: xem 
 | R10 | API chỉ nghe 127.0.0.1 và đòi token | Bắt buộc | Không token hoặc sai token → 401. (test api, smoke) |
 | R11 | Log ra file, không chứa bí mật | Bắt buộc | Các trường password/token/passphrase/recoveryCode bị thay bằng `[redacted]`. |
 | R12 | Bộ cài Windows | Bắt buộc | CI windows-latest tạo file cài NSIS; sếp cài sạch trên máy A và máy B. |
+| R13 | Cập nhật trong app (C5) | Bắt buộc | Có bản mới trên GitHub Releases → app hiện "Có bản mới vX" trong vòng 1 phút sau khi mở (và kiểm lại mỗi 6 giờ); bấm "Cập nhật ngay" → tải, kiểm chữ ký, đóng backend sạch, cài, mở lại đúng phiên bản mới, dữ liệu còn nguyên. Bản cài sai chữ ký → từ chối. Mã GitHub sai/thiếu → thông báo rõ, không lộ mã ra giao diện hay log. (test updates; thử thật 0.1.1 → 0.1.2) |
 
 ## Ngoài phạm vi giai đoạn 1
 Quản lý site đầy đủ và kiểm tra kết nối WordPress/GSC (giai đoạn 2), truyền gói đồng bộ qua n8n/Drive và job queue (giai đoạn 3), SERP, Claude, đăng bài.

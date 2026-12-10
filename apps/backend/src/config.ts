@@ -22,6 +22,13 @@ export interface AppConfig {
   fastKdf: boolean;
   /** Exit when stdin closes, so the sidecar never outlives the desktop shell. */
   exitOnStdinClose: boolean;
+  /** App version, passed by the desktop shell (single source: tauri.conf.json). */
+  appVersion: string;
+  /** Second secret known only to the Rust shell; guards /internal/* routes (the webview never sees it). Empty = /internal disabled. */
+  supervisorToken: string;
+  /** GitHub "owner/name" whose Releases hold the installer and latest.json. */
+  updateRepo: string;
+  githubApiBase: string;
 }
 
 export function defaultDataDir(): string {
@@ -45,5 +52,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     secretStore: env.SEO_SECRET_STORE === "memory" ? "memory" : "keyring",
     fastKdf: env.SEO_FAST_KDF === "1",
     exitOnStdinClose: env.SEO_EXIT_ON_STDIN_CLOSE === "1",
+    appVersion: env.SEO_APP_VERSION ?? "0.0.0-dev",
+    supervisorToken: env.SEO_SUPERVISOR_TOKEN ?? "",
+    updateRepo: env.SEO_UPDATE_REPO ?? "haipham1893-source/seo-manager",
+    githubApiBase: env.SEO_GITHUB_API ?? "https://api.github.com",
   };
 }

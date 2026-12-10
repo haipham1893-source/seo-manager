@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, backendInfo, type BackendInfo } from "./api";
+import { Updates } from "./Updates";
 
 interface Health { ok: boolean; version: string; schemaVersion: number; deviceId: string }
 interface Stats { total: number; unsent: number; lastSeq: number | null; lastHlc: string | null }
@@ -67,6 +68,8 @@ export function App() {
     <main style={{ fontFamily: "Segoe UI, system-ui, sans-serif", padding: 24, maxWidth: 900 }}>
       <h1 style={{ fontSize: 22 }}>SEO Manager · giai đoạn 1</h1>
       {error && <p style={{ color: "#b42318" }}>Lỗi: {error}</p>}
+
+      <Updates />
 
       <section>
         <h2 style={{ fontSize: 16 }}>Trạng thái hệ thống</h2>

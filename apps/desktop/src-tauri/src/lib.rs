@@ -1,4 +1,5 @@
 mod sidecar;
+mod updater;
 
 use sidecar::{BackendInfo, Sidecar};
 use std::sync::Arc;
@@ -11,6 +12,7 @@ fn backend_info(sidecar: State<'_, Arc<Sidecar>>) -> Option<BackendInfo> {
 
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let launch = sidecar::resolve_launch(app.handle())?;
             let sc = Arc::new(Sidecar::new(launch));
@@ -18,7 +20,7 @@ pub fn run() {
             app.manage(sc);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![backend_info])
+        .invoke_handler(tauri::generate_handler![backend_info, updater::check_update, updater::install_update])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
