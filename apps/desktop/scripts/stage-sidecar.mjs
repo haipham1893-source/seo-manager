@@ -26,7 +26,7 @@ fs.writeFileSync(
   path.join(backendOut, "package.json"),
   JSON.stringify({ name: "seo-backend-runtime", private: true, dependencies: Object.fromEntries(natives.map((n) => [n, pkg.dependencies[n]])) }, null, 2),
 );
-execSync("npm install --omit=dev --no-audit --no-fund", { cwd: backendOut, stdio: "inherit" });
+execSync("npm install --omit=dev --no-audit --no-fund --ignore-scripts", { cwd: backendOut, stdio: "inherit" });
 
 const nodeName = process.platform === "win32" ? "node.exe" : "node";
 fs.copyFileSync(process.execPath, path.join(nodeOut, nodeName));
