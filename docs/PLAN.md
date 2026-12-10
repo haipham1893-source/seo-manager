@@ -21,4 +21,4 @@ Kế hoạch 10 giai đoạn: xem Claude Doc thiết kế, mục "Bước 5. K�
 | T13 | Cài sạch trên máy A và B, kiểm R1, R2 bằng tay | R1, R2, R12 | T12 | sếp xác nhận |
 | T14 | Backend: lưu mã GitHub trong Vault, `/updates/*`, `/internal/update-source` | R13 | T7 | test updates |
 | T15 | Shell Rust: plugin updater, lệnh `check_update`/`install_update`, đóng backend trước khi cài; giao diện nút cập nhật | R13 | T10, T14 | cargo check; thử thật trên Windows |
-| T16 | CI ký bản cài + phát hành release khi gắn tag; script đổi phiên bản | R13 | T12 | release v0.1.1 có `.exe` + `latest.json`; cài 0.1.1 rồi cập nhật lên 0.1.2 trong app |
+| T16 | CI ký bản cài + phát hành release khi phiên bản mới lên main; script đổi phiên bản | R13 | T12 | release v0.1.1 có `.exe` + `latest.json`; cài 0.1.1 rồi cập nhật lên 0.1.2 trong app |

@@ -1,15 +1,17 @@
-// CI only (tag v*): publish the signed NSIS installer + latest.json to GitHub Releases.
+// CI only (push to main): publish the signed NSIS installer + latest.json to GitHub Releases.
 // The app's updater reads latest.json of the newest release (see apps/desktop/src-tauri/src/updater.rs).
 // Release is created as a draft and published only after every asset is uploaded, so a half-done
 // release is never seen as "latest".
 import fs from "node:fs";
 import path from "node:path";
 
-const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo, GITHUB_REF_NAME: tag } = process.env;
-if (!token || !repo || !tag?.startsWith("v")) throw new Error("needs GITHUB_TOKEN, GITHUB_REPOSITORY and a v* tag");
-const version = tag.slice(1);
+// One release per version: bump tauri.conf.json (scripts/set-version.mjs) and push to main; the tag
+// vX.Y.Z is created here through the API. Pushes that keep the version publish nothing.
+const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo, GITHUB_SHA: sha } = process.env;
+if (!token || !repo || !sha) throw new Error("needs GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SHA");
 const conf = JSON.parse(fs.readFileSync("apps/desktop/src-tauri/tauri.conf.json", "utf8"));
-if (conf.version !== version) throw new Error(`tag ${tag} does not match tauri.conf.json version ${conf.version}`);
+const version = conf.version;
+const tag = `v${version}`;
 
 const dir = "apps/desktop/src-tauri/target/release/bundle/nsis";
 const exe = fs.readdirSync(dir).find((f) => f.endsWith("-setup.exe") && f.includes(version));
@@ -25,9 +27,14 @@ async function gh(url, init = {}) {
   return res.json();
 }
 
+const existing = await fetch(`https://api.github.com/repos/${repo}/releases/tags/${tag}`, { headers: H });
+if (existing.ok) {
+  console.log(`release ${tag} already exists, nothing to publish`);
+  process.exit(0);
+}
 const rel = await gh(`https://api.github.com/repos/${repo}/releases`, {
   method: "POST",
-  body: JSON.stringify({ tag_name: tag, name: `SEO Manager ${version}`, body: notes, draft: true }),
+  body: JSON.stringify({ tag_name: tag, target_commitish: sha, name: `SEO Manager ${version}`, body: notes, draft: true }),
 });
 async function upload(name, data, type) {
   return gh(`https://uploads.github.com/repos/${repo}/releases/${rel.id}/assets?name=${encodeURIComponent(name)}`, {

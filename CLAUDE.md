@@ -15,7 +15,7 @@ Không dựa vào trí nhớ của cuộc trò chuyện. Tài liệu là nguồn
 - Đóng gói sidecar: `pnpm --filter @seo/desktop stage-sidecar`, rồi `node apps/desktop/scripts/smoke-sidecar.mjs`.
 - Chạy app desktop: `pnpm dev:desktop` (cần Rust; bản debug dùng `node` trong PATH và `apps/backend/dist/server.cjs`).
 - Bộ cài Windows: CI `.github/workflows/ci.yml` trên windows-latest, artifact `seo-manager-windows-installer`.
-- Phát hành bản mới (app tự cập nhật, R13): `node scripts/set-version.mjs X.Y.Z`, viết `docs/release-notes/vX.Y.Z.md`, commit, `git tag vX.Y.Z && git push origin main vX.Y.Z`. CI ký bằng secret `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)` và đăng release. Không đổi `plugins.updater.pubkey` trừ khi thay khóa (máy đã cài sẽ không nhận bản mới).
+- Phát hành bản mới (app tự cập nhật, R13): `node scripts/set-version.mjs X.Y.Z`, viết `docs/release-notes/vX.Y.Z.md`, commit, push lên main. CI ký bằng secret `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)` và tự tạo tag + release vX.Y.Z nếu chưa có (sếp chốt 10/12; môi trường Claude không đẩy được tag). Không đổi `plugins.updater.pubkey` trừ khi thay khóa (máy đã cài sẽ không nhận bản mới).
 
 ## Cấu trúc
 - `packages/core` — HLC, ID (UUIDv7, UUIDv5 tất định), mã hóa (Argon2id, XChaCha20-Poly1305). Không phụ thuộc DB.

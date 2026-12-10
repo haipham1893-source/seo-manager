@@ -3,7 +3,6 @@ name: ci
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -13,6 +12,8 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: write
+    env:
+      HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -43,8 +44,6 @@ jobs:
         run: |
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             pnpm --filter @seo/desktop tauri build
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "::error::release tag needs the TAURI_SIGNING_PRIVATE_KEY secret"; exit 1
           else
             echo "::warning::no signing key, building without updater artifacts"
             pnpm --filter @seo/desktop tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
@@ -54,8 +53,8 @@ jobs:
           name: seo-manager-windows-installer
           path: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
-      - name: Publish release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish release when the version is new (main only)
+        if: github.ref == 'refs/heads/main' && env.HAS_KEY == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/publish-release.mjs

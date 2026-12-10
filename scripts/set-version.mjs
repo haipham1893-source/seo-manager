@@ -26,4 +26,4 @@ for (const p of ["apps/desktop/package.json", "apps/backend/package.json", "pack
     fs.writeFileSync(p, JSON.stringify(j, null, 2) + "\n");
   }
 }
-console.log(`version set to ${v}. Next: add docs/release-notes/v${v}.md, commit, then: git tag v${v} && git push origin main v${v}`);
+console.log(`version set to ${v}. Next: add docs/release-notes/v${v}.md, commit and push to main (CI creates tag + release)`);
