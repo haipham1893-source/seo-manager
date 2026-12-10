@@ -16,6 +16,11 @@ CI Windows (run 48576993964, commit 5eee9b6) xanh:
 Chưa kiểm tra:
 - T13: R1, R2, R12 trên máy thật của sếp (máy A và B) — chờ sếp cài thử.
 
+## R13 — Cập nhật trong app (C5)
+- Code xong (T14–T16): 22 test backend đạt (5 test updates mới), cargo check đạt, CI Windows xanh.
+- Release v0.1.1 đã phát hành tự động (run 48591812046): `SEO-Manager_0.1.1_x64-setup.exe` + `latest.json` có chữ ký.
+- Chưa kiểm tra: cập nhật thật trong app (cần sếp cài 0.1.1, dán mã GitHub, rồi em phát hành 0.1.2 để thử).
+
 ## Vấn đề mở
 - Bộ cài 32 MiB (nén) vì kèm node.exe. Bộ cài chưa ký số nên Windows SmartScreen sẽ cảnh báo. Cân nhắc tối ưu ở giai đoạn 10.
 - Fastify cảnh báo không đáng kể; không có lỗi.
