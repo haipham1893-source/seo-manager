@@ -1,0 +1,89 @@
+/**
+ * Schema migrations, applied in order, each once, inside a transaction.
+ * Rule from the design: migrations only ADD tables/columns, so an older app version can still read a newer DB
+ * while it waits to be updated. Never edit a migration that has shipped; add a new one.
+ *
+ * Sync classes (see TECH-SPEC): R = editable record merged per field, A = append-only, J = job state, L = local only.
+ */
+export interface Migration {
+  id: number;
+  name: string;
+  sql: string;
+}
+
+export const MIGRATIONS: Migration[] = [
+  {
+    id: 1,
+    name: "core",
+    sql: `
+-- L: per-machine values (device id, last HLC, sync salt). Never synced.
+CREATE TABLE local_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- Outbox: one row per change, written in the same transaction as the change.
+CREATE TABLE sync_outbox (
+  seq            INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id       TEXT NOT NULL UNIQUE,
+  device_id      TEXT NOT NULL,
+  hlc            TEXT NOT NULL,
+  entity         TEXT NOT NULL,
+  entity_id      TEXT NOT NULL,
+  op             TEXT NOT NULL CHECK (op IN ('insert','update','delete')),
+  fields         TEXT NOT NULL,
+  schema_version INTEGER NOT NULL,
+  created_at     TEXT NOT NULL,
+  sent_at        TEXT
+);
+CREATE INDEX sync_outbox_unsent ON sync_outbox(seq) WHERE sent_at IS NULL;
+
+-- Import progress per peer (filled from phase 3).
+CREATE TABLE sync_cursors (
+  peer_device_id TEXT PRIMARY KEY,
+  peer_seq       INTEGER NOT NULL DEFAULT 0,
+  acked_seq      INTEGER NOT NULL DEFAULT 0,
+  updated_at     TEXT NOT NULL
+);
+
+-- Last HLC per field of R-class records, used for per-field merge.
+CREATE TABLE sync_field_clock (
+  entity    TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  field     TEXT NOT NULL,
+  hlc       TEXT NOT NULL,
+  PRIMARY KEY (entity, entity_id, field)
+);
+
+-- R: websites.
+CREATE TABLE websites (
+  id                TEXT PRIMARY KEY,
+  name              TEXT NOT NULL,
+  url               TEXT NOT NULL,
+  notes             TEXT NOT NULL DEFAULT '',
+  priority          INTEGER NOT NULL DEFAULT 2,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  updated_by_device TEXT NOT NULL,
+  hlc               TEXT NOT NULL,
+  deleted_at        TEXT,
+  version           INTEGER NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX websites_url_live ON websites(url) WHERE deleted_at IS NULL;
+
+-- L: encrypted secrets (WordPress application passwords, OAuth tokens). Ciphertext only.
+CREATE TABLE secrets (
+  id           TEXT PRIMARY KEY,
+  owner_entity TEXT NOT NULL,
+  owner_id     TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  ciphertext   TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  UNIQUE (owner_entity, owner_id, name)
+);
+`,
+  },
+];
+
+export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;
