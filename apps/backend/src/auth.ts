@@ -29,9 +29,10 @@ export class Auth {
   private readonly fails = new Map<string, number[]>();
   private readonly now: () => number;
 
-  constructor(private readonly db: Db, private readonly opts: AuthOptions) {
+  /** `persistedCode`: a setup code kept across restarts (so a redeploy does not change it). */
+  constructor(private readonly db: Db, private readonly opts: AuthOptions, persistedCode?: string | null) {
     this.now = opts.now ?? Date.now;
-    this.setupCode = this.hasAdmin() ? null : randomToken(9);
+    this.setupCode = this.hasAdmin() ? null : (persistedCode ?? randomToken(9));
   }
 
   hasAdmin(): boolean {

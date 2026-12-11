@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { randomToken } from "@seo/core";
 import { buildApp } from "./app.js";
 import type { AppConfig } from "./config.js";
 import { openDatabase, type OpenedDb } from "./db/client.js";
@@ -29,7 +30,16 @@ export async function start(config: AppConfig, opts: { logToStdout?: boolean } =
   const store = config.secretStore === "memory" ? new MemorySecretStore() : new FileSecretStore(path.join(config.dataDir, "secrets.json"));
   const vault = new Vault(opened.db, store, config.fastKdf);
   await vault.init();
-  const { app, auth } = buildApp({ config, opened, device, vault, logger });
+  // Keep the first-run setup code stable across restarts/redeploys until the admin account exists.
+  const hasAdmin = (opened.sqlite.prepare("SELECT count(*) AS n FROM users").get() as { n: number }).n > 0;
+  let setupCode: string | null = null;
+  if (hasAdmin) {
+    await store.delete("setup-code");
+  } else {
+    setupCode = (await store.get("setup-code")) ?? randomToken(9);
+    await store.set("setup-code", setupCode);
+  }
+  const { app, auth } = buildApp({ config, opened, device, vault, logger, setupCode });
   await app.listen({ host: config.host, port: config.port });
   const addr = app.server.address();
   const port = typeof addr === "object" && addr ? addr.port : config.port;

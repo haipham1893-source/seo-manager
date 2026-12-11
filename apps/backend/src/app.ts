@@ -21,6 +21,8 @@ export interface AppDeps {
   vault: Vault;
   logger: Logger;
   now?: () => number;
+  /** Setup code kept in the secret store until the admin exists (see main.ts). */
+  setupCode?: string | null;
 }
 
 const websiteCreate = z.object({
@@ -62,7 +64,7 @@ export function buildApp(deps: AppDeps) {
     windowMinutes: deps.config.loginWindowMinutes,
     fastKdf: deps.config.fastKdf,
     now: deps.now,
-  });
+  }, deps.setupCode);
 
   void app.register(cookie);
   app.decorateRequest("user", null);

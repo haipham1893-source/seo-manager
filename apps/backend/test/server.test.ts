@@ -27,5 +27,19 @@ describe("server process", () => {
     const exit = new Promise<number | null>((r) => child.once("exit", (code) => r(code)));
     child.stdin.end();
     expect(await exit).toBe(0);
+    // Same code after a restart (a redeploy must not invalidate the code sếp was given).
+    const first = /SETUP CODE: (\S+)/.exec(stderr)![1];
+    let stderr2 = "";
+    const again = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
+      env: { ...process.env, SEO_DATA_DIR: dir, SEO_EXIT_ON_STDIN_CLOSE: "1", SEO_FAST_KDF: "1", SEO_BACKUP_EVERY_HOURS: "0" },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    again.stderr.on("data", (d: Buffer) => (stderr2 += d.toString()));
+    await new Promise<void>((resolve) => again.stdout.once("data", () => resolve()));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(/SETUP CODE: (\S+)/.exec(stderr2)?.[1]).toBe(first);
+    const exit2 = new Promise<number | null>((r) => again.once("exit", (code) => r(code)));
+    again.stdin.end();
+    expect(await exit2).toBe(0);
   });
 });

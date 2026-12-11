@@ -5,7 +5,7 @@ Bỏ app desktop (bản 0.1.x, release GitHub vẫn còn nhưng không dùng n�
 
 ## Giai đoạn 1W
 Xong và đã kiểm bằng chạy thật (Linux, môi trường Claude):
-- T1–T4: backend thành web server, khóa chủ dạng file, đăng nhập/phiên/mã thiết lập/khóa IP, giao diện mới (đăng nhập, thiết lập, danh sách website, thêm, xóa có gõ tên xác nhận, đổi mật khẩu). 14 test core + 26 test backend đạt. Đã chạy thử giao diện bằng trình duyệt headless.
+- T1–T4: backend thành web server, khóa chủ dạng file, đăng nhập/phiên/mã thiết lập/khóa IP, giao diện mới (đăng nhập, thiết lập, danh sách website, thêm, xóa có gõ tên xác nhận, đổi mật khẩu). 14 test core + 23 test backend đạt. Đã chạy thử giao diện bằng trình duyệt headless.
 - T8: sao lưu DB hằng ngày, giữ 14 bản (test backup).
 - T5–T6: Dockerfile, docker-compose, CI build + smoke container + đẩy GHCR + deploy SSH: viết xong, CI sẽ kiểm (môi trường Claude không có Docker).
 
