@@ -14,3 +14,8 @@ Xong và đã kiểm bằng chạy thật (Linux, môi trường Claude):
 Chờ sếp:
 - Tạo tài khoản bằng mã thiết lập (mã đổi mỗi lần container khởi động lại khi chưa có tài khoản; lấy ở log bước deploy).
 - Đăng nhập thử từ máy A và B (W1), góp ý giao diện (W9).
+
+## Giai đoạn 2W (11/12)
+- Đã lên web: kết nối WordPress, sức khỏe web (6 giờ/lần), tải bài + chấm điểm SEO (mỗi ngày), Search Console qua service account, từ khóa + vị trí từ Search Console. 35 test backend + 13 test core đạt; giao diện đã chạy thử với WordPress giả.
+- Chờ sếp: mật khẩu ứng dụng WordPress cho từng web; thiết lập service account Google (hướng dẫn trong Cài đặt).
+- Tiếp theo: T13 viết/đăng bài bằng Claude (chờ chốt cách gọi Claude trên VPS).
