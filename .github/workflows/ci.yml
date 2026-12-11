@@ -71,6 +71,7 @@ jobs:
           docker tag seo-manager:ci seo-manager:latest
           docker save seo-manager:latest | gzip | ssh $O "$VPS_USER@$VPS_HOST" 'gunzip | docker load'
           ssh $O "$VPS_USER@$VPS_HOST" 'bash -s' < deploy/deploy.sh
+          ssh $O "$VPS_USER@$VPS_HOST" 'bash -s' < deploy/proxy.sh
       - name: VPS overview (read-only, to wire the subdomain)
         if: steps.vps.outputs.go == 'true'
         env:
