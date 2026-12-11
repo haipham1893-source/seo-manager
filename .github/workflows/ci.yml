@@ -34,6 +34,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3999/api/websites)" = 401
           docker logs smoke 2>&1 | grep -q "SETUP CODE"
           docker exec smoke sh -c 'test "$(stat -c %a /data/secrets.json)" = 600'
+          docker exec smoke claude --version
           docker restart smoke && sleep 3 && curl -fsS http://127.0.0.1:3999/api/health
           docker rm -f smoke
       - name: Deploy check

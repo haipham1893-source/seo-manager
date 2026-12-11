@@ -19,3 +19,9 @@ Chờ sếp:
 - Đã lên web: kết nối WordPress, sức khỏe web (6 giờ/lần), tải bài + chấm điểm SEO (mỗi ngày), Search Console qua service account, từ khóa + vị trí từ Search Console. 35 test backend + 13 test core đạt; giao diện đã chạy thử với WordPress giả.
 - Chờ sếp: mật khẩu ứng dụng WordPress cho từng web; thiết lập service account Google (hướng dẫn trong Cài đặt).
 - Tiếp theo: T13 viết/đăng bài bằng Claude (chờ chốt cách gọi Claude trên VPS).
+
+### T13 (11/12): Claude viết bài + đăng WordPress
+- Sếp chọn dùng gói Claude Max (token `claude setup-token`, dán ở Cài đặt). D13, C11, W15–W17.
+- Backend: ClaudeRunner (Claude Code CLI trong image, không công cụ, thư mục tạm), WriterService (hàng đợi 1 bài, chấm điểm, sửa, viết lại, đăng nháp/đăng ngay, xóa chỉ trong app). Test writer.test.ts (5), tổng backend 40 đạt.
+- Giao diện: tab "Viết bài bằng Claude" trong chi tiết website, thẻ Claude trong Cài đặt. Đã chạy thử Playwright, không lỗi trang.
+- Còn: sếp dán token; kiểm thật trên VPS (CLI trong container gọi được Claude bằng token gói).

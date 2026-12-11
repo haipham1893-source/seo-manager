@@ -200,6 +200,34 @@ CREATE TABLE keyword_daily (
 );
 `,
   },
+  {
+    id: 5,
+    name: "articles",
+    sql: `
+-- Articles written by Claude (W16) and their WordPress post once published (W17).
+CREATE TABLE articles (
+  id           TEXT PRIMARY KEY,
+  website_id   TEXT NOT NULL REFERENCES websites(id),
+  keyword      TEXT NOT NULL,
+  notes        TEXT NOT NULL DEFAULT '',
+  status       TEXT NOT NULL, -- writing | ready | failed | published
+  title        TEXT NOT NULL DEFAULT '',
+  slug         TEXT NOT NULL DEFAULT '',
+  meta_desc    TEXT NOT NULL DEFAULT '',
+  html         TEXT NOT NULL DEFAULT '',
+  score        INTEGER,
+  issues       TEXT NOT NULL DEFAULT '[]',
+  error        TEXT,
+  wp_id        INTEGER,
+  wp_status    TEXT,
+  wp_link      TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  published_at TEXT
+);
+CREATE INDEX articles_site ON articles(website_id, created_at);
+`,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

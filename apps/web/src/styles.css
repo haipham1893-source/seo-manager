@@ -78,3 +78,5 @@ textarea { font: inherit; padding: 9px 11px; border: 1px solid var(--line); bord
 .note { background: #fffbeb; border: 1px solid #fde68a; padding: 8px 12px; border-radius: 8px; font-size: 13px; }
 .btn.file { display: inline-block; align-self: flex-start; }
 code { background: #f3f4f6; padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+.article { line-height: 1.65; } .article h2 { font-size: 19px; margin: 22px 0 8px; } .article h3 { font-size: 16px; margin: 16px 0 6px; } .article a { color: var(--brand); }
+textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; width: 100%; box-sizing: border-box; resize: vertical; }

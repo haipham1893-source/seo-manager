@@ -18,6 +18,8 @@ import type { SslChecker } from "./wordpress/health.js";
 import { WordPressService } from "./wordpress/service.js";
 import { GscError } from "./gsc/google.js";
 import { GscService } from "./gsc/service.js";
+import { ClaudeError, CliClaudeRunner, type ClaudeRunner } from "./claude/runner.js";
+import { CLAUDE_MESSAGES, WriterService } from "./writer/service.js";
 
 export interface AppDeps {
   config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf">;
@@ -31,6 +33,8 @@ export interface AppDeps {
   /** Injected in tests to fake WordPress and TLS. */
   fetchImpl?: typeof fetch;
   ssl?: SslChecker;
+  /** Injected in tests to fake Claude. */
+  claude?: ClaudeRunner;
 }
 
 const websiteCreate = z.object({
@@ -45,6 +49,10 @@ const setupBody = loginBody.extend({ code: z.string().trim().min(1).max(100) });
 const wpConnectBody = z.object({ username: z.string().trim().min(1).max(200), appPassword: z.string().trim().min(8).max(200) });
 const gscKeyBody = z.object({ json: z.string().min(50).max(20000) });
 const keywordsBody = z.object({ keywords: z.array(z.string().trim().min(1).max(200)).min(1).max(500) });
+const claudeTokenBody = z.object({ token: z.string().trim().min(20).max(2000) });
+const articleBody = z.object({ keyword: z.string().trim().min(2).max(200), notes: z.string().max(2000).optional() });
+const articlePatch = z.object({ title: z.string().max(300).optional(), slug: z.string().max(200).optional(), metaDesc: z.string().max(500).optional(), html: z.string().max(400_000).optional() });
+const publishBody = z.object({ status: z.enum(["draft", "publish"]) });
 const passwordBody = z.object({ oldPassword: z.string().min(1).max(500), newPassword: z.string().min(1).max(500) });
 
 export const SESSION_COOKIE = "seo_session";
@@ -97,6 +105,8 @@ export function buildApp(deps: AppDeps) {
 
   const gsc = new GscService(deps.opened.sqlite, sites, deps.vault, deps.logger, { fetchImpl: deps.fetchImpl, now: deps.now });
 
+  const writerSvc = new WriterService(deps.opened.sqlite, sites, deps.vault, wp, deps.claude ?? new CliClaudeRunner(), deps.logger, { now: deps.now });
+
   void app.register(cookie);
   app.decorateRequest("user", null);
 
@@ -111,6 +121,7 @@ export function buildApp(deps: AppDeps) {
     if (err instanceof z.ZodError) return reply.code(400).send({ error: "invalid_input", issues: err.issues });
     if (err instanceof AuthError) return reply.code(AUTH_STATUS[err.code]).send({ error: err.code });
     if (err instanceof GscError) return reply.code(422).send({ error: `gsc_${err.code}`, message: GSC_MESSAGES[err.code] });
+    if (err instanceof ClaudeError) return reply.code(422).send({ error: `claude_${err.code}`, message: CLAUDE_MESSAGES[err.code] });
     if (err instanceof WpError) return reply.code(422).send({ error: `wp_${err.code}`, message: WP_MESSAGES[err.code] });
     if (err instanceof NotFoundError) return reply.code(404).send({ error: "not_found", message: err.message });
     if (err instanceof ConflictError) return reply.code(409).send({ error: "conflict", message: err.message });
@@ -210,6 +221,30 @@ export function buildApp(deps: AppDeps) {
     return reply.code(204).send();
   });
 
+  // --- Claude writes articles, published as new WordPress posts (T13, W15–W17)
+  app.get("/api/claude/status", async () => writerSvc.status());
+  app.put("/api/claude/token", async (req) => writerSvc.setToken(claudeTokenBody.parse(req.body).token));
+  app.delete("/api/claude/token", async (_req, reply) => {
+    writerSvc.removeToken();
+    return reply.code(204).send();
+  });
+  app.post("/api/claude/test", async () => writerSvc.test());
+  type AP = { Params: { id: string; aid: string } };
+  app.get<{ Params: { id: string } }>("/api/websites/:id/articles", async (req) => writerSvc.list(req.params.id));
+  app.post<{ Params: { id: string } }>("/api/websites/:id/articles", async (req, reply) => {
+    const b = articleBody.parse(req.body);
+    return reply.code(202).send(writerSvc.create(req.params.id, b.keyword, b.notes ?? ""));
+  });
+  app.get<AP>("/api/websites/:id/articles/:aid", async (req) => writerSvc.get(req.params.id, req.params.aid));
+  app.patch<AP>("/api/websites/:id/articles/:aid", async (req) => writerSvc.update(req.params.id, req.params.aid, articlePatch.parse(req.body)));
+  app.post<AP>("/api/websites/:id/articles/:aid/rewrite", async (req, reply) => reply.code(202).send(writerSvc.rewrite(req.params.id, req.params.aid)));
+  app.post<AP>("/api/websites/:id/articles/:aid/publish", async (req) =>
+    writerSvc.publish(req.params.id, req.params.aid, publishBody.parse(req.body).status));
+  app.delete<AP>("/api/websites/:id/articles/:aid", async (req, reply) => {
+    writerSvc.remove(req.params.id, req.params.aid);
+    return reply.code(204).send();
+  });
+
   app.all("/api/*", async (_req, reply) => reply.code(404).send({ error: "not_found" }));
 
   // --- Web UI (same origin as the API: no CORS)
@@ -223,5 +258,5 @@ export function buildApp(deps: AppDeps) {
     });
   }
 
-  return { app, auth, wp, gsc };
+  return { app, auth, wp, gsc, writer: writerSvc };
 }

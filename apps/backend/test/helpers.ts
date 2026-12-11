@@ -23,7 +23,7 @@ export const TEST_CONFIG = {
   fastKdf: true,
 };
 
-export async function makeApp(opts: { dir?: string; now?: () => number; publicDir?: string; fetchImpl?: typeof fetch; ssl?: (h: string) => Promise<number | null> } = {}) {
+export async function makeApp(opts: { dir?: string; now?: () => number; publicDir?: string; fetchImpl?: typeof fetch; ssl?: (h: string) => Promise<number | null>; claude?: import("../src/claude/runner.js").ClaudeRunner } = {}) {
   await cryptoReady();
   const dir = opts.dir ?? tmpDir();
   const opened = openDatabase(path.join(dir, "app.db"));
@@ -31,7 +31,7 @@ export async function makeApp(opts: { dir?: string; now?: () => number; publicDi
   const store = new MemorySecretStore();
   const vault = new Vault(opened.db, store, true);
   await vault.init();
-  const { app, auth, wp } = buildApp({
+  const { app, auth, wp, writer } = buildApp({
     config: { ...TEST_CONFIG, publicDir: opts.publicDir ?? "" },
     opened,
     device,
@@ -40,8 +40,9 @@ export async function makeApp(opts: { dir?: string; now?: () => number; publicDi
     now: opts.now,
     fetchImpl: opts.fetchImpl,
     ssl: opts.ssl,
+    claude: opts.claude,
   });
-  return { app, auth, wp, opened, device, vault, store, dir };
+  return { app, auth, wp, writer, opened, device, vault, store, dir };
 }
 
 export const ADMIN = { username: "sep", password: "mat-khau-dai-du-10" };

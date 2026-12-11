@@ -21,4 +21,4 @@
 | T10 | Kết nối WordPress, sức khỏe web, tải bài + chấm điểm SEO, giao diện chi tiết website | W10–W12 | test wordpress, audit; chạy thử với WordPress giả |
 | T11 | Search Console (service account): click, hiển thị, vị trí, truy vấn hàng đầu | W13 | test gsc |
 | T12 | Từ khóa theo dõi, thứ hạng từ Search Console | W14 | test gsc |
-| T13 | Claude viết/sửa bài, đăng lên WordPress, thao tác rủi ro có xác nhận | — | |
+| T13 | Token Claude (Vault) + ClaudeRunner (CLI trong image) + bảng articles + viết bài nền + đăng WordPress (nháp/đăng ngay) + giao diện tab "Viết bài" | W15–W17 | test writer (Claude giả + WordPress giả); CI smoke `claude --version` trong image |

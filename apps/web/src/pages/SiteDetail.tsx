@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, errText, type PostRow, type Website, type WpSummary } from "../api";
 import { fmtTime, ScoreBadge, StatusDot } from "./ui";
 import { KeywordsTab, SearchConsoleTab } from "./SiteSearch";
+import { WriterTab } from "./Writer";
 
 export function SiteDetail({ id, onBack }: { id: string; onBack: () => void }) {
   const [site, setSite] = useState<Website | null>(null);
@@ -11,7 +12,7 @@ export function SiteDetail({ id, onBack }: { id: string; onBack: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [filter, setFilter] = useState<"all" | "bad">("bad");
-  const [tab, setTab] = useState<"posts" | "gsc" | "keywords">("posts");
+  const [tab, setTab] = useState<"posts" | "gsc" | "keywords" | "write">("posts");
 
   const load = useCallback(async () => {
     setSite(await api<Website>(`/websites/${id}`));
@@ -71,9 +72,10 @@ export function SiteDetail({ id, onBack }: { id: string; onBack: () => void }) {
         <button className={tab === "posts" ? "on" : ""} onClick={() => setTab("posts")}>Bài viết & SEO</button>
         <button className={tab === "keywords" ? "on" : ""} onClick={() => setTab("keywords")}>Từ khóa & thứ hạng</button>
         <button className={tab === "gsc" ? "on" : ""} onClick={() => setTab("gsc")}>Search Console</button>
+        <button className={tab === "write" ? "on" : ""} onClick={() => setTab("write")}>Viết bài bằng Claude</button>
       </div>
 
-      {tab === "keywords" ? <KeywordsTab id={id} /> : tab === "gsc" ? <SearchConsoleTab id={id} /> : !wp.connected ? (
+      {tab === "write" ? <WriterTab id={id} wpConnected={wp.connected} /> : tab === "keywords" ? <KeywordsTab id={id} /> : tab === "gsc" ? <SearchConsoleTab id={id} /> : !wp.connected ? (
         <ConnectCard id={id} url={site.url} onDone={() => void run("sync", () => api(`/websites/${id}/wp/sync`, { method: "POST" }))} />
       ) : (
         <div className="card">

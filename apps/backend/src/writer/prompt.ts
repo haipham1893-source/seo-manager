@@ -1,0 +1,70 @@
+import { ClaudeError } from "../claude/runner.js";
+
+export const SYSTEM_PROMPT = `Bạn là biên tập viên SEO tiếng Việt cho website WordPress. Viết bài gốc, chính xác, hữu ích cho người đọc thật, không nhồi từ khóa, không bịa số liệu, không nhắc mình là AI.
+Chỉ trả về MỘT đối tượng JSON hợp lệ, không markdown, không giải thích, đúng các trường:
+{"title": string (50-60 ký tự, có từ khóa chính), "slug": string (không dấu, gạch ngang, có từ khóa), "metaDescription": string (140-160 ký tự, có từ khóa), "html": string (nội dung bài bằng HTML: đoạn <p>, ít nhất 4 <h2>, có thể <h3>, <ul>; KHÔNG có <h1>, <html>, <body>, <script>, ảnh)}`;
+
+export interface ArticleDraft {
+  title: string;
+  slug: string;
+  metaDescription: string;
+  html: string;
+}
+
+export function buildPrompt(p: { siteName: string; siteUrl: string; keyword: string; notes: string; existing: { title: string; link: string }[]; minWords: number }): string {
+  const links = p.existing.length
+    ? `Các bài sẵn có trên web (chèn 2-4 liên kết nội bộ <a href> tới bài liên quan nhất, dùng đúng URL):\n${p.existing.map((e) => `- ${e.title}: ${e.link}`).join("\n")}`
+    : "Web chưa có bài nào để liên kết nội bộ.";
+  return [
+    `Website: ${p.siteName || p.siteUrl} (${p.siteUrl})`,
+    `Từ khóa chính: ${p.keyword}`,
+    p.notes ? `Yêu cầu thêm của chủ web: ${p.notes}` : "",
+    `Độ dài: khoảng ${p.minWords}-${p.minWords + 600} từ.`,
+    links,
+    "Trả về JSON như đã dặn.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Accepts the JSON even when wrapped in a code fence or surrounded by text. */
+export function parseDraft(text: string): ArticleDraft {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new ClaudeError("bad_output", "no JSON object in Claude's answer");
+  let j: Partial<ArticleDraft>;
+  try {
+    j = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    throw new ClaudeError("bad_output", "Claude's answer is not valid JSON");
+  }
+  if (!j.title || !j.html) throw new ClaudeError("bad_output", "Claude's answer misses title or html");
+  return {
+    title: String(j.title).trim(),
+    slug: slugify(String(j.slug || j.title)),
+    metaDescription: String(j.metaDescription ?? "").trim(),
+    html: sanitizeHtml(String(j.html)),
+  };
+}
+
+export function slugify(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+/** Drops script/style/iframe and inline event handlers; WordPress also filters on save. */
+export function sanitizeHtml(html: string): string {
+  return html
+    .replace(/<(script|style|iframe|object|embed)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(script|style|iframe|object|embed)[^>]*\/?>/gi, "")
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/<\/?h1[^>]*>/gi, (t) => t.replace(/h1/i, "h2"))
+    .trim();
+}

@@ -40,11 +40,17 @@ export class WpClient {
     this.f = o.fetchImpl ?? fetch;
   }
 
-  private async req(path: string, auth = true): Promise<Response> {
+  private async req(path: string, auth = true, body?: unknown): Promise<Response> {
     const headers: Record<string, string> = { accept: "application/json", "user-agent": "SEO-Manager/1.0" };
+    if (body !== undefined) headers["content-type"] = "application/json";
     if (auth) headers.authorization = "Basic " + Buffer.from(`${this.o.username}:${this.o.password.replace(/\s+/g, "")}`).toString("base64");
     try {
-      return await this.f(new URL(path, this.o.baseUrl).toString(), { headers, signal: AbortSignal.timeout(this.o.timeoutMs ?? 20000) });
+      return await this.f(new URL(path, this.o.baseUrl).toString(), {
+        method: body === undefined ? "GET" : "POST",
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(this.o.timeoutMs ?? 30000),
+      });
     } catch (e) {
       throw new WpError("unreachable", e instanceof Error ? e.message : String(e));
     }
@@ -90,6 +96,29 @@ export class WpClient {
     }
     return out;
   }
+
+  /** Creates a NEW post (never edits an existing one). */
+  async createPost(p: NewPost): Promise<{ id: number; link: string; status: string }> {
+    const meta = p.metaDescription ? { _yoast_wpseo_metadesc: p.metaDescription, rank_math_description: p.metaDescription } : undefined;
+    let r = await this.req("wp-json/wp/v2/posts", true, { title: p.title, slug: p.slug, content: p.html, excerpt: p.excerpt, status: p.status, ...(meta ? { meta } : {}) });
+    // Sites that do not register those meta keys answer 400: retry without them.
+    if (r.status === 400 && meta) r = await this.req("wp-json/wp/v2/posts", true, { title: p.title, slug: p.slug, content: p.html, excerpt: p.excerpt, status: p.status });
+    if (r.status === 401) throw new WpError("auth", "wrong username or application password");
+    if (r.status === 403) throw new WpError("forbidden", "user may not create posts");
+    if (!r.ok) throw new WpError("bad_response", `create post answered ${r.status}`);
+    const j = (await r.json()) as { id: number; link: string; status: string };
+    return { id: j.id, link: j.link, status: j.status };
+  }
+}
+
+export interface NewPost {
+  title: string;
+  slug: string;
+  html: string;
+  excerpt: string;
+  status: "draft" | "publish";
+  /** Yoast / Rank Math meta description; ignored by WordPress when the plugin does not expose it. */
+  metaDescription?: string;
 }
 
 interface RawPost {

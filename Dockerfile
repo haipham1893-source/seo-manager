@@ -14,10 +14,13 @@ FROM node:22-bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/haipham1893-source/seo-manager"
 WORKDIR /app
 COPY --from=build /out /app
+# Claude Code CLI: writes articles with the boss's Max plan token (D13). Pinned; auto-update off at runtime.
+ARG CLAUDE_CODE_VERSION=2.1.341
+RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} --no-audit --no-fund && claude --version && npm cache clean --force
 RUN mkdir -p /data && chown node:node /data
 ARG APP_VERSION=dev
 ENV NODE_ENV=production SEO_DATA_DIR=/data SEO_HOST=0.0.0.0 SEO_PORT=3000 SEO_PUBLIC_DIR=/app/public SEO_LOG_STDERR=1 \
-    SEO_APP_VERSION=$APP_VERSION
+    SEO_APP_VERSION=$APP_VERSION DISABLE_AUTOUPDATER=1
 USER node
 VOLUME /data
 EXPOSE 3000

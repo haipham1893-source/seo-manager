@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { ClaudeCard } from "./Writer";
 import { api, errText, type GscStatus, type SystemInfo } from "../api";
 
 export function Settings({ sys, onLoggedOut }: { sys: SystemInfo | null; onLoggedOut: () => void }) {
   return (
     <>
       <header className="page-head"><div><h1>Cài đặt</h1></div></header>
+      <ClaudeCard />
       <GscCard />
       <div className="grid2">
         <PasswordCard onLoggedOut={onLoggedOut} />
@@ -14,7 +16,7 @@ export function Settings({ sys, onLoggedOut }: { sys: SystemInfo | null; onLogge
             <dt>Phiên bản</dt><dd>{sys?.version ?? "…"}</dd>
             <dt>Cấu trúc dữ liệu</dt><dd>{sys?.schemaVersion ?? "…"}</dd>
             <dt>Sao lưu</dt><dd>Tự động mỗi ngày, giữ 14 bản</dd>
-            <dt>Tự động</dt><dd>Kiểm tra web 6 giờ/lần; tải bài và Search Console mỗi ngày</dd>
+            <dt>Tự động</dt><dd>Kiểm tra web 6 giờ/lần; tải bài và Search Console mỗi ngày; Claude viết từng bài một</dd>
           </dl>
         </div>
       </div>

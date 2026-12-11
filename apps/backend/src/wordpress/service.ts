@@ -3,7 +3,7 @@ import type { Logger } from "pino";
 import { NotFoundError, type WebsitesRepo } from "../repos/websites.js";
 import type { Vault } from "../security/vault.js";
 import { auditPost, type Issue } from "./audit.js";
-import { WpClient, WpError } from "./client.js";
+import { WpClient, WpError, type NewPost } from "./client.js";
 import { checkHealth, type SslChecker } from "./health.js";
 
 const SECRET = "wp_app_password";
@@ -182,5 +182,21 @@ export class WordPressService {
       }
     }
     this.sqlite.prepare("DELETE FROM site_checks WHERE checked_at < ?").run(new Date(Date.now() - 90 * 86_400_000).toISOString());
+  }
+
+  /** Publishes a NEW post on the site (W17). */
+  async createPost(id: string, p: NewPost) {
+    return this.client(id).createPost(p);
+  }
+
+  /** Published posts for internal links (from the last sync). */
+  linkTargets(id: string, limit = 40): { title: string; link: string }[] {
+    return this.sqlite
+      .prepare("SELECT title, link FROM wp_posts WHERE website_id = ? AND status = 'publish' ORDER BY modified_at DESC LIMIT ?")
+      .all(id, limit) as { title: string; link: string }[];
+  }
+
+  isConnected(id: string): boolean {
+    return !!this.sqlite.prepare("SELECT 1 FROM wp_connections WHERE website_id = ?").get(id);
   }
 }
