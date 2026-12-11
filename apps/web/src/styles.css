@@ -68,3 +68,13 @@ input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--brand) 3
 .post-title { max-width: 360px; }
 .help { background: #f8fafc; border-radius: 10px; padding: 16px; } .help h3 { font-size: 14px; margin: 0 0 8px; } .help ol { margin: 0 0 8px; padding-left: 18px; } .help li { margin-bottom: 4px; }
 h3 { font-size: 14px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.tabs button { all: unset; padding: 10px 14px; cursor: pointer; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button.on { color: var(--brand); border-bottom-color: var(--brand); }
+.up-txt { color: #16a34a; font-size: 13px; font-weight: 600; } .down-txt { color: var(--danger); font-size: 13px; font-weight: 600; }
+.brand-c { color: var(--brand); } .spark { display: block; }
+.pos { font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #f3f4f6; } .pos.top10 { background: #e0e7ff; color: #3730a3; } .pos.top3 { background: #dcfce7; color: #166534; }
+textarea { font: inherit; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; flex: 1; resize: vertical; }
+.note { background: #fffbeb; border: 1px solid #fde68a; padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+.btn.file { display: inline-block; align-self: flex-start; }
+code { background: #f3f4f6; padding: 1px 6px; border-radius: 4px; font-size: 12px; }

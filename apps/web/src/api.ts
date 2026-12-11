@@ -10,7 +10,7 @@ const MESSAGES: Record<string, string> = {
   bad_setup_code: "Mã thiết lập không đúng.",
   already_set_up: "Tài khoản quản trị đã được tạo.",
   weak_password: "Mật khẩu cần ít nhất 10 ký tự.",
-  conflict: "Website này đã có trong danh sách.",
+  conflict: "Mục này đã có trong danh sách.",
   invalid_url: "Địa chỉ website không hợp lệ (cần bắt đầu bằng https:// hoặc http://).",
   invalid_input: "Dữ liệu chưa hợp lệ.",
   unauthorized: "Phiên đăng nhập đã hết, hãy đăng nhập lại.",
@@ -29,7 +29,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const code = body.error ?? `http_${res.status}`;
     if (res.status === 401 && code === "unauthorized") window.dispatchEvent(new Event("seo:logged-out"));
     const serverMsg = (body as { message?: string }).message;
-    throw new ApiError(res.status, code, MESSAGES[code] ?? (code.startsWith("wp_") && serverMsg ? serverMsg : `Lỗi ${res.status}`));
+    throw new ApiError(res.status, code, MESSAGES[code] ?? ((code.startsWith("wp_") || code.startsWith("gsc_")) && serverMsg ? serverMsg : `Lỗi ${res.status}`));
   }
   return body;
 }
@@ -49,5 +49,13 @@ export interface PostRow {
   wpId: number; type: string; status: string; title: string; link: string; slug: string; modifiedAt: string;
   wordCount: number; seoTitle: string | null; seoDesc: string | null; score: number; issues: Issue[];
 }
+export interface GscStatus { configured: boolean; clientEmail: string | null; properties: string[]; sites: { websiteId: string; name: string; property: string | null }[] }
+export interface GscDay { date: string; clicks: number; impressions: number; ctr: number; position: number }
+export interface GscSite {
+  property: string | null; syncedAt: string | null; daily: GscDay[];
+  last28: { clicks: number; impressions: number }; prev28: { clicks: number; impressions: number };
+  topQueries: { query: string; clicks: number; impressions: number; ctr: number; position: number }[];
+}
+export interface KeywordRow { id: string; keyword: string; position: number | null; positionDate: string | null; change7d: number | null; clicks28d: number; impressions28d: number; history: { date: string; position: number }[] }
 export interface SystemInfo { version: string; schemaVersion: number; changeLog: { total: number } }
 export interface AuthState { setUp: boolean; user: { username: string } | null }

@@ -19,6 +19,6 @@
 | Task | Việc | Yêu cầu | Kiểm tra xong |
 |---|---|---|---|
 | T10 | Kết nối WordPress, sức khỏe web, tải bài + chấm điểm SEO, giao diện chi tiết website | W10–W12 | test wordpress, audit; chạy thử với WordPress giả |
-| T11 | Search Console (service account): click, hiển thị, vị trí theo trang/truy vấn | — | |
-| T12 | Từ khóa theo dõi, thứ hạng từ Search Console | — | |
+| T11 | Search Console (service account): click, hiển thị, vị trí, truy vấn hàng đầu | W13 | test gsc |
+| T12 | Từ khóa theo dõi, thứ hạng từ Search Console | W14 | test gsc |
 | T13 | Claude viết/sửa bài, đăng lên WordPress, thao tác rủi ro có xác nhận | — | |

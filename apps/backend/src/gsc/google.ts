@@ -1,0 +1,126 @@
+import { createSign } from "node:crypto";
+
+/**
+ * Google Search Console API with a service account (no OAuth consent screen, no 7-day token expiry).
+ * sếp adds the service account e-mail as a user on each Search Console property.
+ */
+export interface ServiceAccount {
+  client_email: string;
+  private_key: string;
+  token_uri?: string;
+}
+
+export class GscError extends Error {
+  constructor(public readonly code: "bad_key" | "auth" | "forbidden" | "unreachable" | "bad_response", message: string) {
+    super(message);
+  }
+}
+
+export function parseServiceAccount(json: string): ServiceAccount {
+  let j: Partial<ServiceAccount> & { type?: string };
+  try {
+    j = JSON.parse(json) as typeof j;
+  } catch {
+    throw new GscError("bad_key", "not JSON");
+  }
+  if (j.type !== "service_account" || !j.client_email || !j.private_key?.includes("PRIVATE KEY")) {
+    throw new GscError("bad_key", "not a service account key file");
+  }
+  return { client_email: j.client_email, private_key: j.private_key, token_uri: j.token_uri };
+}
+
+const b64url = (b: Buffer | string) => Buffer.from(b).toString("base64url");
+const SCOPE = "https://www.googleapis.com/auth/webmasters.readonly";
+const API = "https://www.googleapis.com/webmasters/v3";
+
+export interface GscRow {
+  keys: string[];
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+}
+
+export class GscClient {
+  private token: { value: string; exp: number } | null = null;
+  private readonly f: typeof fetch;
+
+  constructor(private readonly sa: ServiceAccount, fetchImpl?: typeof fetch, private readonly now: () => number = Date.now) {
+    this.f = fetchImpl ?? fetch;
+  }
+
+  private async accessToken(): Promise<string> {
+    if (this.token && this.token.exp > this.now() + 60_000) return this.token.value;
+    const iat = Math.floor(this.now() / 1000);
+    const aud = this.sa.token_uri ?? "https://oauth2.googleapis.com/token";
+    const unsigned = `${b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64url(JSON.stringify({ iss: this.sa.client_email, scope: SCOPE, aud, iat, exp: iat + 3600 }))}`;
+    let sig: string;
+    try {
+      sig = createSign("RSA-SHA256").update(unsigned).sign(this.sa.private_key, "base64url");
+    } catch {
+      throw new GscError("bad_key", "private key cannot sign");
+    }
+    let r: Response;
+    try {
+      r = await this.f(aud, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${unsigned}.${sig}` }).toString(),
+        signal: AbortSignal.timeout(20000),
+      });
+    } catch (e) {
+      throw new GscError("unreachable", e instanceof Error ? e.message : String(e));
+    }
+    if (!r.ok) throw new GscError("auth", `token endpoint answered ${r.status}`);
+    const j = (await r.json()) as { access_token: string; expires_in: number };
+    this.token = { value: j.access_token, exp: this.now() + j.expires_in * 1000 };
+    return j.access_token;
+  }
+
+  private async call<T>(path: string, body?: unknown): Promise<T> {
+    const token = await this.accessToken();
+    let r: Response;
+    try {
+      r = await this.f(`${API}${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(30000),
+      });
+    } catch (e) {
+      throw new GscError("unreachable", e instanceof Error ? e.message : String(e));
+    }
+    if (r.status === 403) throw new GscError("forbidden", "no access to this property (add the service account as a user)");
+    if (r.status === 401) throw new GscError("auth", "Search Console rejected the token");
+    if (!r.ok) throw new GscError("bad_response", `Search Console answered ${r.status}`);
+    return (await r.json()) as T;
+  }
+
+  async listProperties(): Promise<{ siteUrl: string; permissionLevel: string }[]> {
+    const j = await this.call<{ siteEntry?: { siteUrl: string; permissionLevel: string }[] }>("/sites");
+    return (j.siteEntry ?? []).filter((s) => s.permissionLevel !== "siteUnverifiedUser");
+  }
+
+  async query(property: string, req: { startDate: string; endDate: string; dimensions: string[]; rowLimit?: number }): Promise<GscRow[]> {
+    const j = await this.call<{ rows?: GscRow[] }>(`/sites/${encodeURIComponent(property)}/searchAnalytics/query`, {
+      ...req,
+      rowLimit: req.rowLimit ?? 25000,
+      dataState: "all",
+    });
+    return j.rows ?? [];
+  }
+}
+
+/** Pick the property for a website: domain property first, then URL-prefix with/without www. */
+export function matchProperty(siteUrl: string, properties: string[]): string | null {
+  const u = new URL(siteUrl);
+  const bare = u.hostname.replace(/^www\./, "");
+  const candidates = [
+    `sc-domain:${bare}`,
+    `${u.protocol}//${u.hostname}/`,
+    `${u.protocol}//www.${bare}/`,
+    `${u.protocol}//${bare}/`,
+    `http://${u.hostname}/`,
+  ];
+  return candidates.find((c) => properties.includes(c)) ?? null;
+}

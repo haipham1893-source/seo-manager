@@ -16,6 +16,8 @@ import { outboxStats, SyncWriter } from "./sync/outbox.js";
 import { WpError } from "./wordpress/client.js";
 import type { SslChecker } from "./wordpress/health.js";
 import { WordPressService } from "./wordpress/service.js";
+import { GscError } from "./gsc/google.js";
+import { GscService } from "./gsc/service.js";
 
 export interface AppDeps {
   config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf">;
@@ -41,6 +43,8 @@ const websitePatch = websiteCreate.partial();
 const loginBody = z.object({ username: z.string().trim().min(1).max(100), password: z.string().min(1).max(500) });
 const setupBody = loginBody.extend({ code: z.string().trim().min(1).max(100) });
 const wpConnectBody = z.object({ username: z.string().trim().min(1).max(200), appPassword: z.string().trim().min(8).max(200) });
+const gscKeyBody = z.object({ json: z.string().min(50).max(20000) });
+const keywordsBody = z.object({ keywords: z.array(z.string().trim().min(1).max(200)).min(1).max(500) });
 const passwordBody = z.object({ oldPassword: z.string().min(1).max(500), newPassword: z.string().min(1).max(500) });
 
 export const SESSION_COOKIE = "seo_session";
@@ -52,6 +56,14 @@ const AUTH_STATUS: Record<AuthError["code"], number> = {
   bad_setup_code: 403,
   already_set_up: 409,
   weak_password: 400,
+};
+
+const GSC_MESSAGES: Record<GscError["code"], string> = {
+  bad_key: "File khóa không đúng. Cần file JSON của service account tải từ Google Cloud.",
+  auth: "Google từ chối khóa này, hoặc Search Console chưa được thiết lập.",
+  forbidden: "Service account chưa được thêm làm người dùng của thuộc tính Search Console này.",
+  unreachable: "Không kết nối được tới Google.",
+  bad_response: "Google trả về lỗi không mong đợi.",
 };
 
 const WP_MESSAGES: Record<WpError["code"], string> = {
@@ -83,6 +95,8 @@ export function buildApp(deps: AppDeps) {
 
   const wp = new WordPressService(deps.opened.sqlite, sites, deps.vault, deps.logger, { fetchImpl: deps.fetchImpl, ssl: deps.ssl, now: deps.now });
 
+  const gsc = new GscService(deps.opened.sqlite, sites, deps.vault, deps.logger, { fetchImpl: deps.fetchImpl, now: deps.now });
+
   void app.register(cookie);
   app.decorateRequest("user", null);
 
@@ -96,6 +110,7 @@ export function buildApp(deps: AppDeps) {
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof z.ZodError) return reply.code(400).send({ error: "invalid_input", issues: err.issues });
     if (err instanceof AuthError) return reply.code(AUTH_STATUS[err.code]).send({ error: err.code });
+    if (err instanceof GscError) return reply.code(422).send({ error: `gsc_${err.code}`, message: GSC_MESSAGES[err.code] });
     if (err instanceof WpError) return reply.code(422).send({ error: `wp_${err.code}`, message: WP_MESSAGES[err.code] });
     if (err instanceof NotFoundError) return reply.code(404).send({ error: "not_found", message: err.message });
     if (err instanceof ConflictError) return reply.code(409).send({ error: "conflict", message: err.message });
@@ -178,6 +193,23 @@ export function buildApp(deps: AppDeps) {
   app.post<{ Params: { id: string } }>("/api/websites/:id/wp/sync", async (req) => wp.syncPosts(req.params.id));
   app.get<{ Params: { id: string } }>("/api/websites/:id/posts", async (req) => wp.posts(req.params.id));
 
+  // --- Search Console + keywords (T11, T12)
+  app.get("/api/gsc/status", async () => gsc.status());
+  app.put("/api/gsc/key", async (req) => gsc.setKey(gscKeyBody.parse(req.body).json));
+  app.delete("/api/gsc/key", async (_req, reply) => {
+    gsc.removeKey();
+    return reply.code(204).send();
+  });
+  app.post("/api/gsc/sync", async () => gsc.syncAll());
+  app.get<{ Params: { id: string } }>("/api/websites/:id/gsc", async (req) => gsc.siteData(req.params.id));
+  app.get<{ Params: { id: string } }>("/api/websites/:id/keywords", async (req) => gsc.keywords(req.params.id));
+  app.post<{ Params: { id: string } }>("/api/websites/:id/keywords", async (req, reply) =>
+    reply.code(201).send({ added: gsc.addKeywords(req.params.id, keywordsBody.parse(req.body).keywords) }));
+  app.delete<{ Params: { id: string; kid: string } }>("/api/websites/:id/keywords/:kid", async (req, reply) => {
+    gsc.removeKeyword(req.params.id, req.params.kid);
+    return reply.code(204).send();
+  });
+
   app.all("/api/*", async (_req, reply) => reply.code(404).send({ error: "not_found" }));
 
   // --- Web UI (same origin as the API: no CORS)
@@ -191,5 +223,5 @@ export function buildApp(deps: AppDeps) {
     });
   }
 
-  return { app, auth, wp };
+  return { app, auth, wp, gsc };
 }

@@ -8,7 +8,7 @@ const NAV: { id: Page; label: string; icon: string }[] = [
   { id: "websites", label: "Website", icon: "🌐" },
   { id: "settings", label: "Cài đặt", icon: "⚙️" },
 ];
-const SOON = ["Từ khóa & thứ hạng", "Search Console", "Bài viết", "Báo cáo"];
+const SOON = ["Viết bài bằng Claude", "Báo cáo"];
 
 export function Shell({ username, onLogout }: { username: string; onLogout: () => void }) {
   const [page, setPage] = useState<Page>("websites");

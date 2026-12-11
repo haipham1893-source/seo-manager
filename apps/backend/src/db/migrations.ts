@@ -152,6 +152,54 @@ CREATE TABLE wp_posts (
 );
 `,
   },
+  {
+    id: 4,
+    name: "search_console_keywords",
+    sql: `
+-- Which Search Console property belongs to a website (sc-domain:x or https://x/).
+CREATE TABLE gsc_sites (
+  website_id TEXT PRIMARY KEY REFERENCES websites(id),
+  property   TEXT NOT NULL,
+  synced_at  TEXT
+);
+-- Daily site totals.
+CREATE TABLE gsc_daily (
+  website_id  TEXT NOT NULL,
+  date        TEXT NOT NULL,
+  clicks      INTEGER NOT NULL,
+  impressions INTEGER NOT NULL,
+  ctr         REAL NOT NULL,
+  position    REAL NOT NULL,
+  PRIMARY KEY (website_id, date)
+);
+-- Top queries over the last 28 days (replaced on every sync).
+CREATE TABLE gsc_top_queries (
+  website_id  TEXT NOT NULL,
+  query       TEXT NOT NULL,
+  clicks      INTEGER NOT NULL,
+  impressions INTEGER NOT NULL,
+  ctr         REAL NOT NULL,
+  position    REAL NOT NULL,
+  PRIMARY KEY (website_id, query)
+);
+-- Tracked keywords and their daily position from Search Console.
+CREATE TABLE keywords (
+  id         TEXT PRIMARY KEY,
+  website_id TEXT NOT NULL REFERENCES websites(id),
+  keyword    TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (website_id, keyword)
+);
+CREATE TABLE keyword_daily (
+  keyword_id  TEXT NOT NULL REFERENCES keywords(id) ON DELETE CASCADE,
+  date        TEXT NOT NULL,
+  clicks      INTEGER NOT NULL,
+  impressions INTEGER NOT NULL,
+  position    REAL NOT NULL,
+  PRIMARY KEY (keyword_id, date)
+);
+`,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

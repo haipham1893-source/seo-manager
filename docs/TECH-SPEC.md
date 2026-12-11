@@ -20,3 +20,6 @@
 | D7 | Đăng nhập: một admin, mật khẩu Argon2id (`crypto_pwhash_str`), phiên lưu DB (băm SHA-256 của token), cookie HttpOnly/Secure/SameSite=Strict | JWT | Thu hồi được phiên, đơn giản. |
 | D8 | Thiết lập lần đầu bằng mã ngẫu nhiên in ra log container (CI deploy đọc được) | Mật khẩu mặc định | Không ai lạ chiếm được tài khoản trước sếp. |
 | D9 | Giao diện cùng origin với API | Tách domain + CORS | Bỏ cả lớp lỗi CORS. |
+| D10 | Bảng cache (wp_posts, site_checks, gsc_*, keyword_daily) ghi thẳng bằng better-sqlite3, không qua SyncWriter | Ghi qua nhật ký thay đổi | Dữ liệu dựng lại được từ WordPress/Google, không cần nhật ký. |
+| D11 | Search Console qua service account (JWT RS256 tự ký bằng node:crypto, không thêm thư viện) | OAuth người dùng | OAuth ở chế độ Testing hết hạn refresh token sau 7 ngày; service account không cần màn hình đồng ý. |
+| D12 | Thứ hạng từ khóa = vị trí trung bình Search Console theo ngày; agent trình duyệt chỉ làm sau nếu cần từ khóa chưa có hiển thị | Dò Google bằng trình duyệt | Miễn phí, không vi phạm điều khoản, không bị chặn IP. |

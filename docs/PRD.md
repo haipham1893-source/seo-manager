@@ -22,6 +22,8 @@
 |---|---|---|---|
 | W10 | Kết nối WordPress bằng Application Password, kiểm tra quyền sửa bài trước khi lưu; mật khẩu mã hóa qua Vault, không bao giờ trả về giao diện | Bắt buộc | Sai mật khẩu → báo rõ; đúng → lưu; không thấy chuỗi mật khẩu trong DB. (test wordpress) |
 | W11 | Kiểm tra sức khỏe: mã HTTP, thời gian phản hồi, số ngày SSL còn lại; tự chạy 6 giờ/lần; uptime 7 ngày | Bắt buộc | (test wordpress) |
+| W13 | Kết nối Search Console bằng service account (file khóa JSON, mã hóa qua Vault), tự khớp website với thuộc tính (domain trước, rồi URL); click, hiển thị, vị trí 90 ngày; 100 truy vấn hàng đầu 28 ngày; tự tải mỗi ngày | Bắt buộc | (test gsc) |
+| W14 | Từ khóa theo dõi theo website; vị trí = vị trí trung bình Search Console của đúng truy vấn đó theo ngày; thay đổi so với 7 ngày trước; click/hiển thị 28 ngày | Bắt buộc | (test gsc) |
 | W12 | Tải bài viết + trang, chấm điểm SEO on-page (tiêu đề, mô tả meta, số từ, H2, ảnh thiếu alt, liên kết nội bộ, đường dẫn), sắp bài kém nhất lên đầu; tự tải lại mỗi ngày | Bắt buộc | (test audit, wordpress) |
 
 ## Ngoài phạm vi 1W
