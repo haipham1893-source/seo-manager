@@ -108,6 +108,50 @@ CREATE TABLE sessions (
 CREATE INDEX sessions_user ON sessions(user_id);
 `,
   },
+  {
+    id: 3,
+    name: "wordpress",
+    sql: `
+-- WordPress connection per website (password lives in secrets, via Vault).
+CREATE TABLE wp_connections (
+  website_id   TEXT PRIMARY KEY REFERENCES websites(id),
+  username     TEXT NOT NULL,
+  site_name    TEXT NOT NULL DEFAULT '',
+  seo_plugin   TEXT NOT NULL DEFAULT '',
+  connected_at TEXT NOT NULL,
+  last_error   TEXT
+);
+-- Health checks (uptime, speed, SSL). Append-only, pruned to 90 days.
+CREATE TABLE site_checks (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  website_id    TEXT NOT NULL REFERENCES websites(id),
+  checked_at    TEXT NOT NULL,
+  http_status   INTEGER,
+  response_ms   INTEGER,
+  ssl_days_left INTEGER,
+  error         TEXT
+);
+CREATE INDEX site_checks_site_time ON site_checks(website_id, checked_at);
+-- Cache of WordPress posts with the SEO audit result. Rebuilt from WordPress, safe to drop.
+CREATE TABLE wp_posts (
+  website_id    TEXT NOT NULL REFERENCES websites(id),
+  wp_id         INTEGER NOT NULL,
+  type          TEXT NOT NULL DEFAULT 'post',
+  status        TEXT NOT NULL,
+  title         TEXT NOT NULL,
+  link          TEXT NOT NULL,
+  slug          TEXT NOT NULL,
+  modified_at   TEXT NOT NULL,
+  word_count    INTEGER NOT NULL,
+  seo_title     TEXT,
+  seo_desc      TEXT,
+  score         INTEGER NOT NULL,
+  issues        TEXT NOT NULL,
+  fetched_at    TEXT NOT NULL,
+  PRIMARY KEY (website_id, wp_id, type)
+);
+`,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

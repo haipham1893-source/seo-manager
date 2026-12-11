@@ -1,32 +1,40 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, errText, type Website } from "../api";
-
-const PRIORITY: Record<number, string> = { 1: "Cao", 2: "Thường", 3: "Thấp" };
+import { api, errText, type WebsiteWithWp } from "../api";
+import { SiteDetail } from "./SiteDetail";
+import { ScoreBadge, StatusDot } from "./ui";
 
 export function Websites() {
-  const [list, setList] = useState<Website[] | null>(null);
+  const [list, setList] = useState<WebsiteWithWp[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [deleting, setDeleting] = useState<Website | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState("");
 
   const load = useCallback(async () => {
     try {
-      setList(await api<Website[]>("/websites"));
+      setList(await api<WebsiteWithWp[]>("/websites-summary"));
     } catch (e) {
       setErr(errText(e));
     }
   }, []);
   useEffect(() => void load(), [load]);
 
+  if (open) return <SiteDetail id={open} onBack={() => { setOpen(null); void load(); }} />;
+
   const shown = (list ?? []).filter((w) => `${w.name} ${w.url}`.toLowerCase().includes(q.toLowerCase()));
+  const down = (list ?? []).filter((w) => w.wp.lastCheck?.error).length;
+  const notConnected = (list ?? []).filter((w) => !w.wp.connected).length;
 
   return (
     <>
       <header className="page-head">
         <div>
           <h1>Website</h1>
-          <p className="muted">{list ? `${list.length} website đang quản lý` : "Đang tải…"}</p>
+          <p className="muted">
+            {list ? `${list.length} website` : "Đang tải…"}
+            {down > 0 && <span className="text-danger"> · {down} đang lỗi</span>}
+            {notConnected > 0 && <span> · {notConnected} chưa kết nối WordPress</span>}
+          </p>
         </div>
         <button className="btn primary" onClick={() => setAdding(true)}>+ Thêm website</button>
       </header>
@@ -39,33 +47,35 @@ export function Websites() {
             <button className="btn primary" onClick={() => setAdding(true)}>Thêm website đầu tiên</button>
           </div>
         ) : (
-          <table className="table">
+          <table className="table clickable">
             <thead>
-              <tr><th>Tên</th><th>Địa chỉ</th><th>Ưu tiên</th><th>Ngày thêm</th><th /></tr>
+              <tr><th>Website</th><th>Trạng thái</th><th>Tốc độ</th><th>SSL</th><th>WordPress</th><th>Điểm SEO TB</th><th>Bài cần sửa</th></tr>
             </thead>
             <tbody>
-              {shown.map((w) => (
-                <tr key={w.id}>
-                  <td className="strong">{w.name}</td>
-                  <td><a href={w.url} target="_blank" rel="noreferrer">{w.url.replace(/^https?:\/\//, "")}</a></td>
-                  <td><span className={`badge p${w.priority}`}>{PRIORITY[w.priority]}</span></td>
-                  <td className="muted">{new Date(w.createdAt).toLocaleDateString("vi-VN")}</td>
-                  <td className="right"><button className="btn ghost small danger" onClick={() => setDeleting(w)}>Xóa</button></td>
-                </tr>
-              ))}
+              {shown.map((w) => {
+                const c = w.wp.lastCheck;
+                return (
+                  <tr key={w.id} onClick={() => setOpen(w.id)}>
+                    <td><div className="strong">{w.name}</div><div className="muted small">{w.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}</div></td>
+                    <td><StatusDot check={c} /></td>
+                    <td>{c?.responseMs != null ? `${(c.responseMs / 1000).toFixed(1)} s` : "—"}</td>
+                    <td>{c?.sslDaysLeft != null ? <span className={c.sslDaysLeft < 14 ? "text-danger strong" : ""}>{c.sslDaysLeft} ngày</span> : "—"}</td>
+                    <td>{w.wp.connected ? <span className="badge ok">Đã kết nối</span> : <span className="badge">Chưa</span>}</td>
+                    <td><ScoreBadge score={w.wp.posts.avgScore} /></td>
+                    <td>{w.wp.posts.total ? `${w.wp.posts.needWork}/${w.wp.posts.total}` : "—"}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
       </div>
-      {adding && <AddDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void load(); }} />}
-      {deleting && (
-        <ConfirmDelete site={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); void load(); }} />
-      )}
+      {adding && <AddDialog onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); setOpen(id); }} />}
     </>
   );
 }
 
-function AddDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function AddDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id: string) => void }) {
   const [name, setName] = useState("");
   const [url, setUrl] = useState("https://");
   const [priority, setPriority] = useState(2);
@@ -73,8 +83,9 @@ function AddDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => v
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      await api("/websites", { method: "POST", body: JSON.stringify({ name, url, priority }) });
-      onSaved();
+      const w = await api<{ id: string }>("/websites", { method: "POST", body: JSON.stringify({ name, url, priority }) });
+      void api(`/websites/${w.id}/check`, { method: "POST" }).catch(() => undefined);
+      onSaved(w.id);
     } catch (x) {
       setErr(errText(x));
     }
@@ -96,34 +107,6 @@ function AddDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => v
           <button className="btn primary" disabled={!name || url.length < 10}>Thêm</button>
         </div>
       </form>
-    </div>
-  );
-}
-
-/** High-risk action: the name must be typed to confirm. */
-function ConfirmDelete({ site, onClose, onDone }: { site: Website; onClose: () => void; onDone: () => void }) {
-  const [typed, setTyped] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const go = async () => {
-    try {
-      await api(`/websites/${site.id}`, { method: "DELETE" });
-      onDone();
-    } catch (x) {
-      setErr(errText(x));
-    }
-  };
-  return (
-    <div className="overlay" onClick={onClose}>
-      <div className="card dialog stack" onClick={(e) => e.stopPropagation()}>
-        <h2>Xóa website?</h2>
-        <p>Website <b>{site.name}</b> sẽ bị gỡ khỏi danh sách quản lý (website thật không bị ảnh hưởng). Gõ tên website để xác nhận.</p>
-        <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={site.name} />
-        {err && <div className="error">{err}</div>}
-        <div className="row end">
-          <button className="btn ghost" onClick={onClose}>Hủy</button>
-          <button className="btn danger-fill" disabled={typed.trim() !== site.name} onClick={() => void go()}>Xóa</button>
-        </div>
-      </div>
     </div>
   );
 }

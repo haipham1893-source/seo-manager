@@ -13,6 +13,9 @@ import { ConflictError, NotFoundError, WebsitesRepo } from "./repos/websites.js"
 import type { Vault } from "./security/vault.js";
 import type { DeviceInfo } from "./sync/device.js";
 import { outboxStats, SyncWriter } from "./sync/outbox.js";
+import { WpError } from "./wordpress/client.js";
+import type { SslChecker } from "./wordpress/health.js";
+import { WordPressService } from "./wordpress/service.js";
 
 export interface AppDeps {
   config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf">;
@@ -23,6 +26,9 @@ export interface AppDeps {
   now?: () => number;
   /** Setup code kept in the secret store until the admin exists (see main.ts). */
   setupCode?: string | null;
+  /** Injected in tests to fake WordPress and TLS. */
+  fetchImpl?: typeof fetch;
+  ssl?: SslChecker;
 }
 
 const websiteCreate = z.object({
@@ -34,6 +40,7 @@ const websiteCreate = z.object({
 const websitePatch = websiteCreate.partial();
 const loginBody = z.object({ username: z.string().trim().min(1).max(100), password: z.string().min(1).max(500) });
 const setupBody = loginBody.extend({ code: z.string().trim().min(1).max(100) });
+const wpConnectBody = z.object({ username: z.string().trim().min(1).max(200), appPassword: z.string().trim().min(8).max(200) });
 const passwordBody = z.object({ oldPassword: z.string().min(1).max(500), newPassword: z.string().min(1).max(500) });
 
 export const SESSION_COOKIE = "seo_session";
@@ -45,6 +52,14 @@ const AUTH_STATUS: Record<AuthError["code"], number> = {
   bad_setup_code: 403,
   already_set_up: 409,
   weak_password: 400,
+};
+
+const WP_MESSAGES: Record<WpError["code"], string> = {
+  unreachable: "Không kết nối được tới website.",
+  not_wordpress: "Không thấy WordPress REST API ở địa chỉ này (web không phải WordPress, hoặc REST bị chặn).",
+  auth: "Sai tên đăng nhập hoặc mật khẩu ứng dụng.",
+  forbidden: "Tài khoản này không có quyền sửa bài viết.",
+  bad_response: "WordPress trả về lỗi không mong đợi.",
 };
 
 declare module "fastify" {
@@ -66,6 +81,8 @@ export function buildApp(deps: AppDeps) {
     now: deps.now,
   }, deps.setupCode);
 
+  const wp = new WordPressService(deps.opened.sqlite, sites, deps.vault, deps.logger, { fetchImpl: deps.fetchImpl, ssl: deps.ssl, now: deps.now });
+
   void app.register(cookie);
   app.decorateRequest("user", null);
 
@@ -79,6 +96,7 @@ export function buildApp(deps: AppDeps) {
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof z.ZodError) return reply.code(400).send({ error: "invalid_input", issues: err.issues });
     if (err instanceof AuthError) return reply.code(AUTH_STATUS[err.code]).send({ error: err.code });
+    if (err instanceof WpError) return reply.code(422).send({ error: `wp_${err.code}`, message: WP_MESSAGES[err.code] });
     if (err instanceof NotFoundError) return reply.code(404).send({ error: "not_found", message: err.message });
     if (err instanceof ConflictError) return reply.code(409).send({ error: "conflict", message: err.message });
     if (err instanceof TypeError && /URL/i.test(err.message)) return reply.code(400).send({ error: "invalid_url" });
@@ -145,6 +163,21 @@ export function buildApp(deps: AppDeps) {
     return reply.code(204).send();
   });
 
+  // --- WordPress (phase 2W)
+  app.get("/api/websites-summary", async () => sites.list().map((s) => ({ ...s, wp: wp.summary(s.id) })));
+  app.get<{ Params: { id: string } }>("/api/websites/:id/wp", async (req) => wp.summary(req.params.id));
+  app.post<{ Params: { id: string } }>("/api/websites/:id/wp/connect", async (req) => {
+    const b = wpConnectBody.parse(req.body);
+    return wp.connect(req.params.id, b.username, b.appPassword);
+  });
+  app.delete<{ Params: { id: string } }>("/api/websites/:id/wp", async (req, reply) => {
+    wp.disconnect(req.params.id);
+    return reply.code(204).send();
+  });
+  app.post<{ Params: { id: string } }>("/api/websites/:id/check", async (req) => wp.check(req.params.id));
+  app.post<{ Params: { id: string } }>("/api/websites/:id/wp/sync", async (req) => wp.syncPosts(req.params.id));
+  app.get<{ Params: { id: string } }>("/api/websites/:id/posts", async (req) => wp.posts(req.params.id));
+
   app.all("/api/*", async (_req, reply) => reply.code(404).send({ error: "not_found" }));
 
   // --- Web UI (same origin as the API: no CORS)
@@ -158,5 +191,5 @@ export function buildApp(deps: AppDeps) {
     });
   }
 
-  return { app, auth };
+  return { app, auth, wp };
 }

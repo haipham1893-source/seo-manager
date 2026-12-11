@@ -39,7 +39,7 @@ export async function start(config: AppConfig, opts: { logToStdout?: boolean } =
     setupCode = (await store.get("setup-code")) ?? randomToken(9);
     await store.set("setup-code", setupCode);
   }
-  const { app, auth } = buildApp({ config, opened, device, vault, logger, setupCode });
+  const { app, auth, wp } = buildApp({ config, opened, device, vault, logger, setupCode });
   await app.listen({ host: config.host, port: config.port });
   const addr = app.server.address();
   const port = typeof addr === "object" && addr ? addr.port : config.port;
@@ -49,6 +49,13 @@ export async function start(config: AppConfig, opts: { logToStdout?: boolean } =
     logger.warn("no admin account yet: open the site and use the setup code from the container log");
     process.stderr.write(`SETUP CODE: ${auth.setupCode}\n`);
   }
+
+  // Website jobs: health every 6 hours, post sync once a day (first run 2 minutes after start).
+  let runs = 0;
+  const siteJob = () => void wp.runScheduled({ syncPosts: runs++ % 4 === 0 }).catch((err: unknown) => logger.error({ err }, "website job failed"));
+  const siteTimer = config.siteJobEveryHours > 0 ? setInterval(siteJob, config.siteJobEveryHours * 3_600_000) : null;
+  siteTimer?.unref();
+  if (config.siteJobEveryHours > 0) setTimeout(siteJob, 120_000).unref();
 
   let timer: NodeJS.Timeout | null = null;
   if (config.backupEveryHours > 0) {
@@ -77,6 +84,7 @@ export async function start(config: AppConfig, opts: { logToStdout?: boolean } =
       if (stopped) return;
       stopped = true;
       if (timer) clearInterval(timer);
+      if (siteTimer) clearInterval(siteTimer);
       await app.close();
       opened.close();
       logger.info("backend stopped");

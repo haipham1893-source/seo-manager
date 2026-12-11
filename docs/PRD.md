@@ -16,5 +16,13 @@
 | W8 | Sao lưu DB hằng ngày, giữ 14 bản trong volume | Nên có | Có file backup theo ngày. |
 | W9 | Giao diện quản trị gọn, đẹp (thanh bên, bảng site, trạng thái) | Bắt buộc | Sếp duyệt bản thiết kế. |
 
+## Giai đoạn 2W — Website: WordPress, sức khỏe, SEO on-page
+
+| Mã | Mô tả | Ưu tiên | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| W10 | Kết nối WordPress bằng Application Password, kiểm tra quyền sửa bài trước khi lưu; mật khẩu mã hóa qua Vault, không bao giờ trả về giao diện | Bắt buộc | Sai mật khẩu → báo rõ; đúng → lưu; không thấy chuỗi mật khẩu trong DB. (test wordpress) |
+| W11 | Kiểm tra sức khỏe: mã HTTP, thời gian phản hồi, số ngày SSL còn lại; tự chạy 6 giờ/lần; uptime 7 ngày | Bắt buộc | (test wordpress) |
+| W12 | Tải bài viết + trang, chấm điểm SEO on-page (tiêu đề, mô tả meta, số từ, H2, ảnh thiếu alt, liên kết nội bộ, đường dẫn), sắp bài kém nhất lên đầu; tự tải lại mỗi ngày | Bắt buộc | (test audit, wordpress) |
+
 ## Ngoài phạm vi 1W
 Kiểm hạng (agent máy nhà), GSC, kết nối WordPress, Claude, đăng bài: các giai đoạn sau.

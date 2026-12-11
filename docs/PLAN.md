@@ -13,3 +13,12 @@
 | T7 | Dò reverse proxy trên VPS, thêm tên miền con HTTPS | W1 | T6, DNS | mở được từ máy A, B |
 | T8 | Sao lưu DB hằng ngày | W8 | T5 | có file backup |
 | T9 | Thiết kế lại giao diện, sếp duyệt | W9 | T4 | sếp duyệt |
+
+## Giai đoạn 2W — Tính năng chính
+
+| Task | Việc | Yêu cầu | Kiểm tra xong |
+|---|---|---|---|
+| T10 | Kết nối WordPress, sức khỏe web, tải bài + chấm điểm SEO, giao diện chi tiết website | W10–W12 | test wordpress, audit; chạy thử với WordPress giả |
+| T11 | Search Console (service account): click, hiển thị, vị trí theo trang/truy vấn | — | |
+| T12 | Từ khóa theo dõi, thứ hạng từ Search Console | — | |
+| T13 | Claude viết/sửa bài, đăng lên WordPress, thao tác rủi ro có xác nhận | — | |

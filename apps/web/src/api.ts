@@ -16,6 +16,7 @@ const MESSAGES: Record<string, string> = {
   unauthorized: "Phiên đăng nhập đã hết, hãy đăng nhập lại.",
 };
 
+
 /** Same-origin API call; the session cookie is sent automatically. */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api${path}`, {
@@ -27,7 +28,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!res.ok) {
     const code = body.error ?? `http_${res.status}`;
     if (res.status === 401 && code === "unauthorized") window.dispatchEvent(new Event("seo:logged-out"));
-    throw new ApiError(res.status, code, MESSAGES[code] ?? `Lỗi ${res.status}`);
+    const serverMsg = (body as { message?: string }).message;
+    throw new ApiError(res.status, code, MESSAGES[code] ?? (code.startsWith("wp_") && serverMsg ? serverMsg : `Lỗi ${res.status}`));
   }
   return body;
 }
@@ -35,5 +37,17 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export interface Website { id: string; name: string; url: string; notes: string; priority: number; createdAt: string; updatedAt: string }
+export interface Issue { code: string; severity: "high" | "medium" | "low"; message: string }
+export interface WpSummary {
+  websiteId: string; connected: boolean; username: string | null; siteName: string | null; seoPlugin: string | null; lastError: string | null;
+  lastCheck: { checkedAt: string; httpStatus: number | null; responseMs: number | null; sslDaysLeft: number | null; error: string | null } | null;
+  uptime7d: number | null;
+  posts: { total: number; avgScore: number | null; needWork: number; lastSync: string | null };
+}
+export type WebsiteWithWp = Website & { wp: WpSummary };
+export interface PostRow {
+  wpId: number; type: string; status: string; title: string; link: string; slug: string; modifiedAt: string;
+  wordCount: number; seoTitle: string | null; seoDesc: string | null; score: number; issues: Issue[];
+}
 export interface SystemInfo { version: string; schemaVersion: number; changeLog: { total: number } }
 export interface AuthState { setUp: boolean; user: { username: string } | null }
