@@ -10,8 +10,8 @@ Xong và đã kiểm bằng chạy thật (Linux, môi trường Claude):
 - T5–T6: Dockerfile, docker-compose, CI build + smoke container + đẩy GHCR + deploy SSH: viết xong, CI sẽ kiểm (môi trường Claude không có Docker).
 
 Chờ sếp:
-- Bản ghi DNS A `seo.duan-batdongsan.com` → IP VPS.
-- Secret `VPS_HOST`, `VPS_SSH_KEY` (khóa deploy tạo trên VPS).
+- Bản ghi DNS A `seo.duan-batdongsan.com` → 139.180.214.2 (sếp đã tạo 11/12).
+- Secret `VPS_HOST`, `VPS_SSH_KEY`: sếp đã tạo 11/12.
 - T7: nối tên miền con vào reverse proxy đang có trên VPS (bước "VPS overview" của CI cho biết proxy nào).
 
 ## Vấn đề mở
