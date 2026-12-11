@@ -15,7 +15,7 @@ Web app quản trị chạy Docker trên VPS sẵn có của sếp (cùng VPS n8
 - Test: `pnpm --filter @seo/core --filter @seo/backend test`.
 - Typecheck: `pnpm typecheck`.
 - Chạy local: `pnpm --filter @seo/web build && pnpm dev:backend` (cổng 3000, cookie không Secure), hoặc `pnpm dev:web` (Vite 5173, proxy /api).
-- Deploy: push lên main. CI build image, đẩy `ghcr.io/haipham1893-source/seo-manager`, SSH vào VPS chạy `deploy/deploy.sh` (cần secret `VPS_HOST`, `VPS_SSH_KEY`, tùy chọn `VPS_USER`). Mã thiết lập lần đầu in ở log bước deploy.
+- Deploy: push lên main. CI build image, chép sang VPS bằng `docker save | ssh docker load`, rồi chạy `deploy/deploy.sh` (cần secret `VPS_HOST`, `VPS_SSH_KEY`, tùy chọn `VPS_USER`). Mã thiết lập lần đầu in ở log bước deploy.
 
 ## Cấu trúc
 - `packages/core` — ID, mã hóa (Argon2id, XChaCha20-Poly1305, băm mật khẩu).

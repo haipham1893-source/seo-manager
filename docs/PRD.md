@@ -12,7 +12,7 @@
 | W4 | Mọi API trừ health, đăng nhập, thiết lập đều cần phiên hợp lệ | Bắt buộc | Không cookie → 401. (test auth) |
 | W5 | Quản lý website: thêm, sửa, xóa mềm, có xác nhận khi xóa | Bắt buộc | (test api) |
 | W6 | Bí mật (mật khẩu ứng dụng WordPress, token OAuth) mã hóa trong DB bằng khóa chủ trong volume (file quyền 600) | Bắt buộc | Không tìm thấy chuỗi bí mật trong file DB. (test vault) |
-| W7 | Deploy tự động: đẩy lên main → CI test, build image, đẩy GHCR, SSH vào VPS kéo image và khởi động lại | Bắt buộc | Commit mới lên main → trong 15 phút trang web chạy bản mới (hiện số phiên bản). |
+| W7 | Deploy tự động: đẩy lên main → CI test, build image, chép image sang VPS qua SSH và khởi động lại | Bắt buộc | Commit mới lên main → trong 15 phút trang web chạy bản mới (hiện số phiên bản). |
 | W8 | Sao lưu DB hằng ngày, giữ 14 bản trong volume | Nên có | Có file backup theo ngày. |
 | W9 | Giao diện quản trị gọn, đẹp (thanh bên, bảng site, trạng thái) | Bắt buộc | Sếp duyệt bản thiết kế. |
 

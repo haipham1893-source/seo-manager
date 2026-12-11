@@ -15,7 +15,7 @@
 | D2 | Migration tự viết, chỉ thêm | drizzle-kit | Giữ từ giai đoạn 1. |
 | D3 | Một container `seo-manager`, cổng `127.0.0.1:3010`, `restart: unless-stopped`, giới hạn 512 MB RAM, thư mục `/opt/seo-manager` | Chung compose với n8n | Không đụng n8n và hệ thống đang chạy. |
 | D4 | Reverse proxy: dùng proxy đang có trên VPS (dò khi deploy lần đầu), thêm đúng một site cho tên miền con | Cài proxy mới | Tác động tối thiểu. |
-| D5 | Image build trên GitHub Actions, đẩy GHCR riêng tư; deploy qua SSH bằng khóa deploy riêng | Build trên VPS | VPS không tốn CPU build. |
+| D5 | Image build trên GitHub Actions, chép thẳng sang VPS bằng `docker save | ssh docker load`; deploy qua SSH bằng khóa deploy riêng | Build trên VPS; GHCR (đẩy bị từ chối, và VPS phải giữ mã đăng nhập registry) | VPS không tốn CPU build, không cần registry hay token trên VPS. |
 | D6 | Khóa chủ mã hóa bí mật: file `/data/master.key` (600), tạo lần đầu | Keyring Windows | Không còn desktop. Sao lưu file cùng DB. |
 | D7 | Đăng nhập: một admin, mật khẩu Argon2id (`crypto_pwhash_str`), phiên lưu DB (băm SHA-256 của token), cookie HttpOnly/Secure/SameSite=Strict | JWT | Thu hồi được phiên, đơn giản. |
 | D8 | Thiết lập lần đầu bằng mã ngẫu nhiên in ra log container (CI deploy đọc được) | Mật khẩu mặc định | Không ai lạ chiếm được tài khoản trước sếp. |

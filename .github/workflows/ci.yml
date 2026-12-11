@@ -12,7 +12,6 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -37,47 +36,29 @@ jobs:
           docker exec smoke sh -c 'test "$(stat -c %a /data/secrets.json)" = 600'
           docker restart smoke && sleep 3 && curl -fsS http://127.0.0.1:3999/api/health
           docker rm -f smoke
-      - name: Push to GHCR (main)
-        if: github.ref == 'refs/heads/main'
+      - name: Deploy check
+        id: vps
+        env:
+          HAS_VPS: ${{ secrets.VPS_HOST != '' && secrets.VPS_SSH_KEY != '' }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          img=ghcr.io/haipham1893-source/seo-manager
-          docker tag seo-manager:ci $img:latest
-          docker tag seo-manager:ci $img:0.2.${{ github.run_number }}
-          docker push $img:latest
-          docker push $img:0.2.${{ github.run_number }}
-
-  deploy:
-    needs: build
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: read
-    env:
-      HAS_VPS: ${{ secrets.VPS_HOST != '' && secrets.VPS_SSH_KEY != '' }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Skip (VPS secrets not set yet)
-        if: env.HAS_VPS != 'true'
-        run: echo "::notice::VPS_HOST / VPS_SSH_KEY not set, skipping deploy"
-      - name: Deploy over SSH
-        if: env.HAS_VPS == 'true'
+          if [ "$HAS_VPS" = "true" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "::notice::not deploying (not main, or VPS_HOST / VPS_SSH_KEY not set)"; fi
+      - name: Deploy over SSH (image copied directly, no registry)
+        if: steps.vps.outputs.go == 'true'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER || 'root' }}
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
-          S="ssh -i $HOME/.ssh/id_deploy -o StrictHostKeyChecking=accept-new -o BatchMode=yes $VPS_USER@$VPS_HOST"
-          $S 'mkdir -p /opt/seo-manager'
-          scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new deploy/docker-compose.yml "$VPS_USER@$VPS_HOST:/opt/seo-manager/docker-compose.yml"
-          $S "GHCR_USER=${{ github.actor }} GHCR_TOKEN=$GHCR_TOKEN bash -s" < deploy/deploy.sh
+          O="-i $HOME/.ssh/id_deploy -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
+          ssh $O "$VPS_USER@$VPS_HOST" 'mkdir -p /opt/seo-manager'
+          scp $O deploy/docker-compose.yml "$VPS_USER@$VPS_HOST:/opt/seo-manager/docker-compose.yml"
+          docker tag seo-manager:ci seo-manager:latest
+          docker save seo-manager:latest | gzip | ssh $O "$VPS_USER@$VPS_HOST" 'gunzip | docker load'
+          ssh $O "$VPS_USER@$VPS_HOST" 'bash -s' < deploy/deploy.sh
       - name: VPS overview (read-only, to wire the subdomain)
-        if: env.HAS_VPS == 'true'
+        if: steps.vps.outputs.go == 'true'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER || 'root' }}

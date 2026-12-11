@@ -2,7 +2,8 @@
 # own container, own named volume, listens only on 127.0.0.1:3010 (the reverse proxy forwards the subdomain to it).
 services:
   seo-manager:
-    image: ghcr.io/haipham1893-source/seo-manager:latest
+    image: seo-manager:latest   # loaded by CI with docker load, no registry
+    pull_policy: never
     container_name: seo-manager
     restart: unless-stopped
     ports:
