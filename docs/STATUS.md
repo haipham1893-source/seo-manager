@@ -9,10 +9,8 @@ Xong và đã kiểm bằng chạy thật (Linux, môi trường Claude):
 - T8: sao lưu DB hằng ngày, giữ 14 bản (test backup).
 - T5–T6: Dockerfile, docker-compose, CI build + smoke container + đẩy GHCR + deploy SSH: viết xong, CI sẽ kiểm (môi trường Claude không có Docker).
 
-Chờ sếp:
-- Bản ghi DNS A `seo.duan-batdongsan.com` → 139.180.214.2 (sếp đã tạo 11/12).
-- Secret `VPS_HOST`, `VPS_SSH_KEY`: sếp đã tạo 11/12.
-- T7: nối tên miền con vào reverse proxy đang có trên VPS (bước "VPS overview" của CI cho biết proxy nào).
+Đã deploy (11/12): container `seo-manager` trên VPS 139.180.214.2, nối vào Caddy của bộ n8n (Caddyfile ở /home/n8n/Caddyfile, có bản sao lưu), https://seo.duan-batdongsan.com/api/health trả 200 từ chính VPS. CI run cho e398703 xanh.
 
-## Vấn đề mở
-- Sau khi có HTTPS, sếp đăng nhập thử từ máy A và B (W1).
+Chờ sếp:
+- Tạo tài khoản bằng mã thiết lập (mã đổi mỗi lần container khởi động lại khi chưa có tài khoản; lấy ở log bước deploy).
+- Đăng nhập thử từ máy A và B (W1), góp ý giao diện (W9).
