@@ -1,7 +1,7 @@
 {
   "name": "seo-manager",
   "private": true,
-  "version": "0.1.3",
+  "version": "0.2.0",
   "packageManager": "pnpm@10.28.0",
   "engines": {
     "node": ">=22.12"
@@ -10,7 +10,7 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "dev:backend": "pnpm --filter @seo/backend dev",
-    "dev:desktop": "pnpm --filter @seo/desktop tauri dev"
+    "dev:backend": "SEO_PORT=3000 SEO_COOKIE_SECURE=0 SEO_PUBLIC_DIR=../web/dist pnpm --filter @seo/backend dev",
+    "dev:web": "pnpm --filter @seo/web dev"
   }
 }

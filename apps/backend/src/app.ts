@@ -1,7 +1,11 @@
-import { timingSafeEqual } from "node:crypto";
-import Fastify from "fastify";
+import fs from "node:fs";
+import path from "node:path";
+import cookie from "@fastify/cookie";
+import fastifyStatic from "@fastify/static";
+import Fastify, { type FastifyRequest } from "fastify";
 import type { Logger } from "pino";
 import { z } from "zod";
+import { Auth, AuthError } from "./auth.js";
 import type { AppConfig } from "./config.js";
 import type { OpenedDb } from "./db/client.js";
 import { SCHEMA_VERSION } from "./db/migrations.js";
@@ -9,12 +13,9 @@ import { ConflictError, NotFoundError, WebsitesRepo } from "./repos/websites.js"
 import type { Vault } from "./security/vault.js";
 import type { DeviceInfo } from "./sync/device.js";
 import { outboxStats, SyncWriter } from "./sync/outbox.js";
-import { findUpdateSource, GithubError } from "./updates/github.js";
 
 export interface AppDeps {
-  config: Pick<AppConfig, "appToken"> &
-    Partial<Pick<AppConfig, "appVersion" | "supervisorToken" | "updateRepo" | "githubApiBase" | "allowedOrigins">>;
-  fetchImpl?: typeof fetch;
+  config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf">;
   opened: OpenedDb;
   device: DeviceInfo;
   vault: Vault;
@@ -29,53 +30,53 @@ const websiteCreate = z.object({
   priority: z.number().int().min(1).max(3).optional(),
 });
 const websitePatch = websiteCreate.partial();
-const updateTokenBody = z.object({ token: z.string().trim().max(500) });
-const passphraseBody = z.object({ passphrase: z.string().min(12).max(500), salt: z.string().optional() });
+const loginBody = z.object({ username: z.string().trim().min(1).max(100), password: z.string().min(1).max(500) });
+const setupBody = loginBody.extend({ code: z.string().trim().min(1).max(100) });
+const passwordBody = z.object({ oldPassword: z.string().min(1).max(500), newPassword: z.string().min(1).max(500) });
 
-function tokenOk(expected: string, got: unknown): boolean {
-  if (!expected) return true;
-  if (typeof got !== "string") return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(got);
-  return a.length === b.length && timingSafeEqual(a, b);
+export const SESSION_COOKIE = "seo_session";
+const PUBLIC_API = new Set(["/api/health", "/api/auth/state", "/api/auth/login", "/api/auth/setup"]);
+
+const AUTH_STATUS: Record<AuthError["code"], number> = {
+  bad_credentials: 401,
+  locked: 429,
+  bad_setup_code: 403,
+  already_set_up: 409,
+  weak_password: 400,
+};
+
+declare module "fastify" {
+  interface FastifyRequest {
+    user: { userId: string; username: string } | null;
+  }
 }
 
 export function buildApp(deps: AppDeps) {
-  const app = Fastify({ loggerInstance: deps.logger, bodyLimit: 1024 * 1024 });
+  // trustProxy: the reverse proxy on the VPS sets X-Forwarded-For; needed for per-IP login limits.
+  const app = Fastify({ loggerInstance: deps.logger, bodyLimit: 1024 * 1024, trustProxy: true });
   const writer = new SyncWriter(deps.opened.db, deps.device.deviceId, deps.now);
   const sites = new WebsitesRepo(deps.opened.db, writer);
-
-  // CORS for the webview. The UI is served from another origin (http://tauri.localhost), so the browser
-  // sends a preflight OPTIONS without our token first; answer it before the token check. The token is
-  // still required on every real request. Allow-Private-Network: Chromium/WebView2 asks for it when a
-  // page calls a loopback address.
-  const origins = new Set(deps.config.allowedOrigins ?? []);
-  app.addHook("onRequest", async (req, reply) => {
-    const origin = req.headers.origin;
-    if (origin && origins.has(origin)) {
-      reply.header("access-control-allow-origin", origin);
-      reply.header("vary", "Origin");
-    }
-    if (req.method === "OPTIONS") {
-      if (!origin || !origins.has(origin)) return reply.code(403).send();
-      return reply
-        .code(204)
-        .header("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE")
-        .header("access-control-allow-headers", "content-type, x-app-token")
-        .header("access-control-allow-private-network", "true")
-        .header("access-control-max-age", "600")
-        .send();
-    }
+  const auth = new Auth(deps.opened.db, {
+    sessionDays: deps.config.sessionDays,
+    maxFails: deps.config.loginMaxFails,
+    windowMinutes: deps.config.loginWindowMinutes,
+    fastKdf: deps.config.fastKdf,
+    now: deps.now,
   });
 
-  app.addHook("onRequest", async (req, reply) => {
-    if (!tokenOk(deps.config.appToken, req.headers["x-app-token"])) {
-      return reply.code(401).send({ error: "unauthorized" });
-    }
+  void app.register(cookie);
+  app.decorateRequest("user", null);
+
+  app.addHook("onRequest", async (req: FastifyRequest, reply) => {
+    if (!req.url.startsWith("/api/")) return;
+    req.user = auth.verify(req.cookies[SESSION_COOKIE]);
+    const pathOnly = req.url.split("?")[0]!;
+    if (!req.user && !PUBLIC_API.has(pathOnly)) return reply.code(401).send({ error: "unauthorized" });
   });
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof z.ZodError) return reply.code(400).send({ error: "invalid_input", issues: err.issues });
+    if (err instanceof AuthError) return reply.code(AUTH_STATUS[err.code]).send({ error: err.code });
     if (err instanceof NotFoundError) return reply.code(404).send({ error: "not_found", message: err.message });
     if (err instanceof ConflictError) return reply.code(409).send({ error: "conflict", message: err.message });
     if (err instanceof TypeError && /URL/i.test(err.message)) return reply.code(400).send({ error: "invalid_url" });
@@ -84,66 +85,76 @@ export function buildApp(deps: AppDeps) {
     return reply.code(500).send({ error: "internal" });
   });
 
-  app.get("/health", async () => ({
-    ok: true,
-    version: deps.config.appVersion ?? "0.0.0-dev",
+  const cookieOpts = {
+    path: "/",
+    httpOnly: true,
+    secure: deps.config.cookieSecure,
+    sameSite: "strict" as const,
+    maxAge: deps.config.sessionDays * 86_400,
+  };
+
+  // --- Auth (W3, W4)
+  app.get("/api/auth/state", async (req) => ({ setUp: auth.hasAdmin(), user: req.user ? { username: req.user.username } : null }));
+  app.post("/api/auth/setup", async (req, reply) => {
+    const b = setupBody.parse(req.body);
+    auth.setup(b.code, b.username, b.password);
+    const token = auth.login(b.username, b.password, req.ip, req.headers["user-agent"]);
+    deps.logger.info({ username: b.username }, "admin account created");
+    return reply.setCookie(SESSION_COOKIE, token, cookieOpts).send({ ok: true });
+  });
+  app.post("/api/auth/login", async (req, reply) => {
+    const b = loginBody.parse(req.body);
+    try {
+      const token = auth.login(b.username, b.password, req.ip, req.headers["user-agent"]);
+      return reply.setCookie(SESSION_COOKIE, token, cookieOpts).send({ ok: true });
+    } catch (e) {
+      if (e instanceof AuthError) deps.logger.warn({ ip: req.ip, reason: e.code }, "login failed");
+      throw e;
+    }
+  });
+  app.post("/api/auth/logout", async (req, reply) => {
+    auth.logout(req.cookies[SESSION_COOKIE]);
+    return reply.clearCookie(SESSION_COOKIE, { path: "/" }).send({ ok: true });
+  });
+  app.post("/api/auth/password", async (req, reply) => {
+    const b = passwordBody.parse(req.body);
+    auth.changePassword(req.user!.userId, b.oldPassword, b.newPassword);
+    return reply.clearCookie(SESSION_COOKIE, { path: "/" }).send({ ok: true });
+  });
+
+  // --- System
+  app.get("/api/health", async () => ({ ok: true, version: deps.config.appVersion, schemaVersion: SCHEMA_VERSION }));
+  app.get("/api/system", async () => ({
+    version: deps.config.appVersion,
     schemaVersion: SCHEMA_VERSION,
-    deviceId: deps.device.deviceId,
+    changeLog: outboxStats(deps.opened.db),
   }));
 
-  app.get("/device", async () => deps.device);
-
-  app.get("/sync/outbox/stats", async () => outboxStats(deps.opened.db));
-
-  app.get("/websites", async () => sites.list());
-  app.get<{ Params: { id: string } }>("/websites/:id", async (req, reply) => {
+  // --- Websites (W5)
+  app.get("/api/websites", async () => sites.list());
+  app.get<{ Params: { id: string } }>("/api/websites/:id", async (req, reply) => {
     const w = sites.get(req.params.id);
     return w ?? reply.code(404).send({ error: "not_found" });
   });
-  app.post("/websites", async (req, reply) => reply.code(201).send(sites.create(websiteCreate.parse(req.body))));
-  app.patch<{ Params: { id: string } }>("/websites/:id", async (req) => sites.update(req.params.id, websitePatch.parse(req.body)));
-  app.delete<{ Params: { id: string } }>("/websites/:id", async (req, reply) => {
+  app.post("/api/websites", async (req, reply) => reply.code(201).send(sites.create(websiteCreate.parse(req.body))));
+  app.patch<{ Params: { id: string } }>("/api/websites/:id", async (req) => sites.update(req.params.id, websitePatch.parse(req.body)));
+  app.delete<{ Params: { id: string } }>("/api/websites/:id", async (req, reply) => {
     sites.remove(req.params.id);
     return reply.code(204).send();
   });
 
-  app.get("/security/status", async () => ({ syncKeySet: await deps.vault.hasSyncKey() }));
-  app.post("/security/sync-passphrase", async (req) => {
-    const body = passphraseBody.parse(req.body);
-    const r = await deps.vault.setSyncPassphrase(body.passphrase, body.salt);
-    return { recoveryCode: r.recoveryCode, salt: r.saltB64 };
-  });
+  app.all("/api/*", async (_req, reply) => reply.code(404).send({ error: "not_found" }));
 
-  // --- Updates (R13). The GitHub token lives in the Vault; only the Rust shell can read it back.
-  const UPDATE_SECRET = ["app", "updates", "github_token"] as const;
-  const updateToken = () => deps.vault.getSecret(...UPDATE_SECRET) || null;
-  app.get("/updates/settings", async () => ({ repo: deps.config.updateRepo ?? "", tokenSet: updateToken() !== null }));
-  app.put("/updates/token", async (req) => {
-    const { token } = updateTokenBody.parse(req.body);
-    deps.vault.putSecret(...UPDATE_SECRET, token);
-    return { tokenSet: token.length > 0 };
-  });
-  app.get("/internal/update-source", async (req, reply) => {
-    if (!deps.config.supervisorToken || !tokenOk(deps.config.supervisorToken, req.headers["x-supervisor-token"])) {
-      return reply.code(403).send({ error: "forbidden" });
-    }
-    const token = updateToken();
-    try {
-      const src = await findUpdateSource({
-        apiBase: deps.config.githubApiBase ?? "https://api.github.com",
-        repo: deps.config.updateRepo ?? "",
-        token,
-        fetchImpl: deps.fetchImpl,
-      });
-      return { source: src, authorization: src && token ? `Bearer ${token}` : null };
-    } catch (e) {
-      if (e instanceof GithubError) {
-        deps.logger.warn({ kind: e.kind, msg: e.message }, "update lookup failed");
-        return reply.code(502).send({ error: `github_${e.kind}` });
-      }
-      throw e;
-    }
-  });
+  // --- Web UI (same origin as the API: no CORS)
+  const dir = deps.config.publicDir;
+  if (dir && fs.existsSync(path.join(dir, "index.html"))) {
+    void app.register(fastifyStatic, { root: path.resolve(dir), wildcard: false });
+    // Single-page app: unknown paths serve index.html.
+    app.setNotFoundHandler((req, reply) => {
+      if (req.method === "GET" && !req.url.startsWith("/api/")) return reply.sendFile("index.html");
+      return reply.code(404).send({ error: "not_found" });
+    });
+  }
 
-  return app;
+  return { app, auth };
 }

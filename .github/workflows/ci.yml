@@ -7,13 +7,12 @@ on:
   workflow_dispatch:
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 40
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
-      contents: write
-    env:
-      HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -21,65 +20,70 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/desktop/src-tauri
       - run: pnpm install --frozen-lockfile
-      - name: Build shared core
-        run: pnpm --filter @seo/core build
-      - name: Unit and crash tests (core + backend)
+      - run: pnpm --filter @seo/core build
+      - name: Tests (core + backend)
         run: pnpm --filter @seo/core --filter @seo/backend test
-      - name: Typecheck
-        run: pnpm typecheck
-      - name: Stage sidecar (node.exe + backend + native modules)
-        run: pnpm --filter @seo/desktop stage-sidecar
-      - name: Smoke test staged sidecar with Windows Credential Manager
-        run: node apps/desktop/scripts/smoke-sidecar.mjs
-      - name: Build installer (signed for the in-app updater when the key is set)
-        shell: bash
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - run: pnpm typecheck
+      - name: Build image
+        run: docker build --build-arg APP_VERSION=0.2.${{ github.run_number }} -t seo-manager:ci .
+      - name: Smoke test the container
         run: |
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            pnpm --filter @seo/desktop tauri build
-          else
-            echo "::warning::no signing key, building without updater artifacts"
-            pnpm --filter @seo/desktop tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
-          fi
-      - name: Install the built installer and check the app UI reaches its backend
-        shell: pwsh
+          docker run -d --name smoke -p 127.0.0.1:3999:3000 seo-manager:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3999/api/health && break; sleep 1; done; echo
+          curl -fsS http://127.0.0.1:3999/ | grep -q '<div id="root">'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3999/api/websites)" = 401
+          docker logs smoke 2>&1 | grep -q "SETUP CODE"
+          docker exec smoke sh -c 'test "$(stat -c %a /data/secrets.json)" = 600'
+          docker restart smoke && sleep 3 && curl -fsS http://127.0.0.1:3999/api/health
+          docker rm -f smoke
+      - name: Push to GHCR (main)
+        if: github.ref == 'refs/heads/main'
         run: |
-          $exe = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          Start-Process -FilePath $exe.FullName -ArgumentList "/S" -Wait
-          $dir = Join-Path $env:LOCALAPPDATA "SEO Manager"
-          Get-ChildItem $dir -Recurse -Depth 1 | Select-Object FullName | Out-String | Write-Host
-          $app = Get-ChildItem $dir -Filter *.exe | Where-Object { $_.Name -notlike "uninstall*" } | Select-Object -First 1
-          $p = Start-Process -FilePath $app.FullName -PassThru
-          $log = Join-Path $env:APPDATA "SeoManager\logs\backend.log"
-          $ok = $false
-          for ($i = 0; $i -lt 90; $i++) {
-            Start-Sleep -Seconds 1
-            if (-not (Test-Path $log)) { continue }
-            # Only the UI calls /security/status. Pass when such a request completed with 200: that proves
-            # the webview -> backend path (CORS, token) works, not just that the backend process started.
-            $lines = Get-Content $log | ForEach-Object { try { $_ | ConvertFrom-Json } catch { $null } } | Where-Object { $_ }
-            $ids = $lines | Where-Object { $_.msg -eq "incoming request" -and $_.req.url -eq "/security/status" } | ForEach-Object { $_.reqId }
-            if ($lines | Where-Object { $_.msg -eq "request completed" -and $ids -contains $_.reqId -and $_.res.statusCode -eq 200 }) { $ok = $true; break }
-          }
-          Write-Host "--- backend.log"; if (Test-Path $log) { Get-Content $log -Tail 30 }
-          Write-Host "--- sidecar-stderr.log"; Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter sidecar-stderr.log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName; Get-Content $_.FullName -Tail 40 }
-          Get-Process node -ErrorAction SilentlyContinue | Select-Object Id, Path | Out-String | Write-Host
-          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-          if (-not $ok) { Write-Error "installed app UI did not get a 200 from its backend within 90 s"; exit 1 }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: seo-manager-windows-installer
-          path: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
-          if-no-files-found: error
-      - name: Publish release when the version is new (main only)
-        if: github.ref == 'refs/heads/main' && env.HAS_KEY == 'true'
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          img=ghcr.io/haipham1893-source/seo-manager
+          docker tag seo-manager:ci $img:latest
+          docker tag seo-manager:ci $img:0.2.${{ github.run_number }}
+          docker push $img:latest
+          docker push $img:0.2.${{ github.run_number }}
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    env:
+      HAS_VPS: ${{ secrets.VPS_HOST != '' && secrets.VPS_SSH_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip (VPS secrets not set yet)
+        if: env.HAS_VPS != 'true'
+        run: echo "::notice::VPS_HOST / VPS_SSH_KEY not set, skipping deploy"
+      - name: Deploy over SSH
+        if: env.HAS_VPS == 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/publish-release.mjs
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER || 'root' }}
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          S="ssh -i $HOME/.ssh/id_deploy -o StrictHostKeyChecking=accept-new -o BatchMode=yes $VPS_USER@$VPS_HOST"
+          $S 'mkdir -p /opt/seo-manager'
+          scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new deploy/docker-compose.yml "$VPS_USER@$VPS_HOST:/opt/seo-manager/docker-compose.yml"
+          $S "GHCR_USER=${{ github.actor }} GHCR_TOKEN=$GHCR_TOKEN bash -s" < deploy/deploy.sh
+      - name: VPS overview (read-only, to wire the subdomain)
+        if: env.HAS_VPS == 'true'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER || 'root' }}
+        run: |
+          ssh -i ~/.ssh/id_deploy -o BatchMode=yes "$VPS_USER@$VPS_HOST" '
+            echo "--- containers"; docker ps --format "{{.Names}}\t{{.Image}}\t{{.Ports}}";
+            echo "--- listening 80/443"; (ss -ltnp 2>/dev/null || netstat -ltnp) | grep -E ":(80|443) " || true;
+            echo "--- web servers"; for s in nginx caddy traefik apache2 httpd; do command -v $s >/dev/null && echo "$s installed"; systemctl is-active $s 2>/dev/null | sed "s/^/$s: /"; done;
+            ls /etc/nginx/sites-enabled /etc/caddy 2>/dev/null || true' || true

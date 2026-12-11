@@ -10,7 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@napi-rs/keyring": "^2.1.2",
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/static": "^9.3.0",
     "@seo/core": "workspace:*",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",

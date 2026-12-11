@@ -1,24 +1,15 @@
 # PLAN
 
-Kế hoạch 10 giai đoạn: xem Claude Doc thiết kế, mục "Bước 5. Kế hoạch triển khai". Dưới đây là task chi tiết của giai đoạn đang làm.
-
-## Giai đoạn 1 — Core Desktop App
+## Giai đoạn 1W — Web app nền tảng (C8)
 
 | Task | Việc | Yêu cầu | Phụ thuộc | Kiểm tra xong |
 |---|---|---|---|---|
-| T1 | Monorepo pnpm, tsconfig, CI khung | — | — | `pnpm install` chạy |
-| T2 | `@seo/core`: HLC, ID, crypto | R6, R9 | T1 | 12 test core đạt |
-| T3 | Backend: config, mở DB (WAL, FULL), migration | R3 | T1 | test migrations |
-| T4 | device_id, SyncWriter (outbox + field clock + HLC trong 1 transaction) | R4, R5, R6 | T2, T3 | test outbox |
-| T5 | Repo websites (tạo/sửa/xóa mềm) làm bảng đồng bộ đầu tiên | R5 | T4 | test outbox, api |
-| T6 | Vault: khóa máy trong keyring, bí mật mã hóa, khóa đồng bộ | R8, R9 | T2, T3 | test vault |
-| T7 | Fastify API + token, logger có redact | R10, R11 | T4–T6 | test api |
-| T8 | Sidecar entry: dòng ready, đóng stdin = tắt sạch | R1 | T7 | test server |
-| T9 | Test kill tiến trình | R7 | T5 | test crash |
-| T10 | Tauri shell Rust: khởi động, giám sát, tự khởi động lại sidecar | R1, R2 | T8 | cargo check; thử thật trên Windows |
-| T11 | React: màn hình trạng thái, thêm/xóa website, đặt cụm mật khẩu | R1, R5, R9 | T10 | thử thật trên Windows |
-| T12 | Đóng gói sidecar + smoke test + CI build NSIS | R8, R12 | T8, T10 | CI xanh, có artifact |
-| T13 | Cài sạch trên máy A và B, kiểm R1, R2 bằng tay | R1, R2, R12 | T12 | sếp xác nhận |
-| T14 | Backend: lưu mã GitHub trong Vault, `/updates/*`, `/internal/update-source` | R13 | T7 | test updates |
-| T15 | Shell Rust: plugin updater, lệnh `check_update`/`install_update`, đóng backend trước khi cài; giao diện nút cập nhật | R13 | T10, T14 | cargo check; thử thật trên Windows |
-| T16 | CI ký bản cài + phát hành release khi phiên bản mới lên main; script đổi phiên bản | R13 | T12 | release v0.1.1 có `.exe` + `latest.json`; cài 0.1.1 rồi cập nhật lên 0.1.2 trong app |
+| T1 | Bỏ desktop/updater/sidecar; backend thành web server (host 0.0.0.0 trong container, `/api/*`, phục vụ file tĩnh) | W1 | — | test api |
+| T2 | Khóa chủ dạng file, bỏ keyring | W6 | T1 | test vault |
+| T3 | Đăng nhập, phiên, mã thiết lập, khóa sai mật khẩu | W3, W4 | T1 | test auth |
+| T4 | apps/web: đăng nhập, quản lý site (xóa có xác nhận) | W3, W5 | T3 | build + thử trên VPS |
+| T5 | Dockerfile + docker-compose, smoke test container trong CI | W1, W2 | T1–T4 | CI chạy container, gọi /api/health |
+| T6 | CI đẩy GHCR + deploy SSH (khi có secret) | W7 | T5 | commit mới lên VPS |
+| T7 | Dò reverse proxy trên VPS, thêm tên miền con HTTPS | W1 | T6, DNS | mở được từ máy A, B |
+| T8 | Sao lưu DB hằng ngày | W8 | T5 | có file backup |
+| T9 | Thiết kế lại giao diện, sếp duyệt | W9 | T4 | sếp duyệt |

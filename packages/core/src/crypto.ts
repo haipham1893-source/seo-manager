@@ -110,3 +110,27 @@ export function fromRecoveryCode(code: string): Uint8Array {
   if (hex.length !== KEY_BYTES * 2) throw new Error("Recovery code has the wrong length");
   return sodium.from_hex(hex.toLowerCase());
 }
+
+/** Password hash for login (Argon2id, self-describing string with salt and parameters). */
+export function hashPassword(password: string, fast = false): string {
+  const ops = fast ? sodium.crypto_pwhash_OPSLIMIT_MIN : sodium.crypto_pwhash_OPSLIMIT_INTERACTIVE;
+  const mem = fast ? sodium.crypto_pwhash_MEMLIMIT_MIN : sodium.crypto_pwhash_MEMLIMIT_INTERACTIVE;
+  return sodium.crypto_pwhash_str(password, ops, mem);
+}
+
+export function verifyPassword(hash: string, password: string): boolean {
+  try {
+    return sodium.crypto_pwhash_str_verify(hash, password);
+  } catch {
+    return false;
+  }
+}
+
+/** Random URL-safe token (sessions, setup code). */
+export function randomToken(bytes = 32): string {
+  return sodium.to_base64(sodium.randombytes_buf(bytes), sodium.base64_variants.URLSAFE_NO_PADDING);
+}
+
+export function sha256Hex(text: string): string {
+  return sodium.to_hex(sodium.crypto_hash_sha256(sodium.from_string(text)));
+}

@@ -1,7 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
+
 /**
- * Where machine-local secrets live (the local master key and the sync key).
- * On Windows this is Credential Manager, which protects entries with DPAPI for the logged-in user.
- * The database never holds these keys.
+ * Where the master key lives. Never in the database.
+ * Production: <dataDir>/secrets.json with mode 600 inside the Docker volume. Back it up with the DB:
+ * without it the encrypted secrets in the DB cannot be read.
  */
 export interface SecretStore {
   get(name: string): Promise<string | null>;
@@ -9,35 +12,38 @@ export interface SecretStore {
   delete(name: string): Promise<void>;
 }
 
-const SERVICE = "SeoManager";
+export class FileSecretStore implements SecretStore {
+  constructor(private readonly file: string) {}
 
-export class KeyringSecretStore implements SecretStore {
-  private mod: typeof import("@napi-rs/keyring") | null = null;
-
-  private async entry(name: string) {
-    this.mod ??= await import("@napi-rs/keyring");
-    return new this.mod.Entry(SERVICE, name);
-  }
-
-  async get(name: string): Promise<string | null> {
-    const e = await this.entry(name);
-    return e.getPassword() ?? null;
-  }
-
-  async set(name: string, value: string): Promise<void> {
-    (await this.entry(name)).setPassword(value);
-  }
-
-  async delete(name: string): Promise<void> {
+  private read(): Record<string, string> {
     try {
-      (await this.entry(name)).deletePassword();
+      return JSON.parse(fs.readFileSync(this.file, "utf8")) as Record<string, string>;
     } catch {
-      // already gone
+      return {};
     }
+  }
+
+  private write(m: Record<string, string>): void {
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    const tmp = `${this.file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(m), { mode: 0o600 });
+    fs.renameSync(tmp, this.file);
+  }
+
+  async get(name: string) {
+    return this.read()[name] ?? null;
+  }
+  async set(name: string, value: string) {
+    this.write({ ...this.read(), [name]: value });
+  }
+  async delete(name: string) {
+    const m = this.read();
+    delete m[name];
+    this.write(m);
   }
 }
 
-/** For tests and CI only: forgets everything when the process exits. */
+/** For tests only: forgets everything when the process exits. */
 export class MemorySecretStore implements SecretStore {
   private readonly m = new Map<string, string>();
   async get(name: string) {

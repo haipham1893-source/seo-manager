@@ -6,7 +6,7 @@ import pino, { type Logger } from "pino";
 export const REDACT_PATHS = [
   "password", "*.password", "passphrase", "*.passphrase", "token", "*.token", "secret", "*.secret",
   "appPassword", "*.appPassword", "recoveryCode", "*.recoveryCode",
-  'req.headers["x-app-token"]', "req.headers.authorization", "req.headers.cookie", 'req.headers["x-supervisor-token"]', "authorization", "*.authorization",
+  'req.headers["x-app-token"]', "req.headers.authorization", "req.headers.cookie", "authorization", "*.authorization", 'res.headers["set-cookie"]', "code", "*.code",
 ];
 
 export function createLogger(opts: { logDir?: string; level: string; toStdout?: boolean }): Logger {

@@ -41,3 +41,15 @@ describe("crypto", () => {
     expect(Buffer.from(fromRecoveryCode(code)).equals(Buffer.from(key))).toBe(true);
   });
 });
+
+describe("password hashing", () => {
+  it("verifies the right password only", async () => {
+    const { cryptoReady, hashPassword, verifyPassword } = await import("../src/crypto.js");
+    await cryptoReady();
+    const h = hashPassword("mat khau dai du", true);
+    expect(h.startsWith("$argon2id$")).toBe(true);
+    expect(verifyPassword(h, "mat khau dai du")).toBe(true);
+    expect(verifyPassword(h, "sai")).toBe(false);
+    expect(verifyPassword("garbage", "x")).toBe(false);
+  });
+});

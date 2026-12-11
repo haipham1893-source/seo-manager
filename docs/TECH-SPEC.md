@@ -1,25 +1,22 @@
-# TECH-SPEC — phiên bản 2.2 (10/12/2026)
+# TECH-SPEC — phiên bản 3.0 (11/12/2026)
 
-Thiết kế đầy đủ (kiến trúc, đồng bộ, job queue, kiểm thử I1–I4 và Test 1–10, database, GSC/SERP, Claude, WordPress, rủi ro, kế hoạch 10 giai đoạn):
-**Claude Doc: https://claude.ai/artifact/VBy4fRrU4EhQgqhXY6pwQy**
+Đổi hướng sang web app trên VPS (C8). Claude Doc thiết kế v2.0 (https://claude.ai/artifact/VBy4fRrU4EhQgqhXY6pwQy) chỉ còn giá trị ở các phần GSC, SERP, Claude, WordPress, chấm điểm; phần đồng bộ hai máy, job queue phân tán, desktop đã bỏ.
 
-File này chỉ ghi các quyết định kỹ thuật phát sinh khi code, theo dạng: chọn gì, loại gì, vì sao.
+## Kiến trúc
+- `packages/core`: ID, mã hóa (Argon2id, XChaCha20-Poly1305). Giữ từ giai đoạn 1.
+- `apps/backend`: Fastify + SQLite (better-sqlite3) + Drizzle, phục vụ API `/api/*` và giao diện tĩnh. Giữ: migration chỉ thêm, `SyncWriter` (nay là nhật ký thay đổi/audit), repo websites, Vault, logger redact.
+- `apps/web`: React + Vite, build ra file tĩnh để backend phục vụ cùng origin (không cần CORS).
+- Agent kiểm hạng (giai đoạn sau): chương trình nhỏ trên máy nhà, gọi API VPS bằng token riêng.
 
-## Quyết định giai đoạn 1
-
+## Quyết định
 | # | Quyết định | Phương án bị loại | Lý do |
 |---|---|---|---|
-| D1 | SQLite qua better-sqlite3 13 + Drizzle ORM 0.45 | `node:sqlite` | better-sqlite3 ổn định, transaction đồng bộ hợp với outbox; `node:sqlite` còn Release Candidate. Rủi ro module native được kiểm bằng CI Windows. |
-| D2 | Migration tự viết (mảng SQL trong `migrations.ts`, bảng `schema_migrations`) | drizzle-kit migrate | Không phụ thuộc file journal khi đóng gói 1 file; luật "chỉ thêm" dễ kiểm. Drizzle dùng cho truy vấn. |
-| D3 | `journal_mode=WAL`, `synchronous=FULL` | `synchronous=NORMAL` | Lượng ghi nhỏ; FULL đảm bảo commit nằm trên đĩa trước khi trả về, an toàn khi mất điện. |
-| D4 | HLC dạng chuỗi cố định `<ms 15 số>-<đếm 6 số>-<deviceId>` | HLC dạng số 64-bit | So sánh chuỗi = so sánh thời gian, đọc được bằng mắt, deviceId phá hòa. |
-| D5 | Mỗi lần ghi: dữ liệu + outbox + field clock + `last_hlc` trong một transaction (`SyncWriter.write`) | Trigger SQLite ghi outbox | Ghi được "chỉ trường đã đổi", HLC tạo ở tầng ứng dụng; trigger khó đọc và khó test. |
-| D6 | Sidecar = `node.exe` đi kèm + `server.cjs` (esbuild) + node_modules chỉ chứa module native | pkg / Node SEA | pkg đã ngừng; SEA chưa hỗ trợ tốt addon native. Bộ cài to hơn (~80 MB node.exe), chấp nhận ở giai đoạn 1. |
-| D7 | Giao tiếp shell ↔ sidecar: HTTP 127.0.0.1 cổng ngẫu nhiên + token ngẫu nhiên mỗi lần chạy (header `x-app-token`); dòng ready trên stdout; đóng stdin = tắt sạch | Tauri plugin shell, cổng cố định | Không cần quyền plugin; cổng không đụng ứng dụng khác; sidecar không sống sót khi shell chết. |
-| D8 | Kho bí mật: Windows Credential Manager qua `@napi-rs/keyring` (DPAPI theo user) | DPAPI gọi trực tiếp, keytar | keytar đã ngừng bảo trì; keyring có bản dựng sẵn cho Windows. |
-| D9 | Hai khóa: khóa máy ngẫu nhiên (mã hóa bí mật trong DB) và khóa đồng bộ Argon2id từ cụm mật khẩu + salt chung | Chỉ dùng DPAPI | DPAPI gắn với một máy, máy kia không giải mã được. |
-| D10 | Bí mật mã hóa có AAD = `entity/id/tên`, không chép được sang bản ghi khác | Không dùng AAD | Chặn tráo ciphertext giữa các site. |
-| D11 | Shell Rust tự khởi động lại sidecar, lùi 0,5 → 10 giây, quá 5 lần trong 60 giây thì dừng | Không tự khởi động lại | Tiêu chí giai đoạn 1. |
-| D12 | Cập nhật bằng `tauri-plugin-updater`, bản cài NSIS ký minisign; khóa riêng chỉ nằm trong GitHub Secrets, khóa công khai trong `tauri.conf.json` | Tự viết tải-và-chạy installer | Có kiểm chữ ký sẵn; app chỉ cài bản do CI của sếp ký. Mất khóa riêng → phải cài tay một lần với khóa mới. |
-| D13 | Nguồn cập nhật: GitHub Releases của repo riêng tư. Backend tìm release mới nhất + asset `latest.json` bằng mã đọc GitHub (fine-grained, chỉ Contents: Read của repo seo-manager) lưu trong Vault; shell Rust lấy mã qua `/internal/update-source` có `x-supervisor-token` (chỉ Rust biết, webview không thấy) rồi gửi kèm header `Authorization` + `Accept: application/octet-stream` tới API asset. Repo công khai thì không cần mã, cùng một code | Repo công khai bắt buộc; host file trên VPS/n8n; Drive | Miễn phí, giữ kín mã nguồn, không đụng n8n. reqwest bỏ `Authorization` khi GitHub chuyển hướng sang máy chủ lưu file. |
-| D14 | Phát hành: `node scripts/set-version.mjs X.Y.Z` → ghi `docs/release-notes/vX.Y.Z.md` → push lên main → CI build, ký, nếu chưa có release vX.Y.Z thì `scripts/publish-release.mjs` tạo release nháp, tải lên `.exe` + `latest.json`, rồi mới công bố. Phiên bản một nguồn: `tauri.conf.json`; backend nhận qua `SEO_APP_VERSION` | Sửa tay nhiều file; đẩy tag git (môi trường Claude bị chặn đẩy tag; sếp chọn CI tự phát hành) | Release dở dang không bao giờ thành "latest". NSIS cài theo user (`currentUser`), updater chạy chế độ `passive` (không hỏi UAC). |
+| D1 | SQLite trong volume Docker, WAL + synchronous=FULL | Postgres | Một máy chủ, một người dùng; không thêm dịch vụ; sao lưu bằng `VACUUM INTO`. |
+| D2 | Migration tự viết, chỉ thêm | drizzle-kit | Giữ từ giai đoạn 1. |
+| D3 | Một container `seo-manager`, cổng `127.0.0.1:3010`, `restart: unless-stopped`, giới hạn 512 MB RAM, thư mục `/opt/seo-manager` | Chung compose với n8n | Không đụng n8n và hệ thống đang chạy. |
+| D4 | Reverse proxy: dùng proxy đang có trên VPS (dò khi deploy lần đầu), thêm đúng một site cho tên miền con | Cài proxy mới | Tác động tối thiểu. |
+| D5 | Image build trên GitHub Actions, đẩy GHCR riêng tư; deploy qua SSH bằng khóa deploy riêng | Build trên VPS | VPS không tốn CPU build. |
+| D6 | Khóa chủ mã hóa bí mật: file `/data/master.key` (600), tạo lần đầu | Keyring Windows | Không còn desktop. Sao lưu file cùng DB. |
+| D7 | Đăng nhập: một admin, mật khẩu Argon2id (`crypto_pwhash_str`), phiên lưu DB (băm SHA-256 của token), cookie HttpOnly/Secure/SameSite=Strict | JWT | Thu hồi được phiên, đơn giản. |
+| D8 | Thiết lập lần đầu bằng mã ngẫu nhiên in ra log container (CI deploy đọc được) | Mật khẩu mặc định | Không ai lạ chiếm được tài khoản trước sếp. |
+| D9 | Giao diện cùng origin với API | Tách domain + CORS | Bỏ cả lớp lỗi CORS. |

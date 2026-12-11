@@ -13,7 +13,17 @@ export function tmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "seo-test-"));
 }
 
-export async function makeApp(opts: { token?: string; dir?: string; supervisorToken?: string; fetchImpl?: typeof fetch } = {}) {
+export const TEST_CONFIG = {
+  appVersion: "9.9.9-test",
+  publicDir: "",
+  cookieSecure: true,
+  sessionDays: 30,
+  loginMaxFails: 5,
+  loginWindowMinutes: 15,
+  fastKdf: true,
+};
+
+export async function makeApp(opts: { dir?: string; now?: () => number; publicDir?: string } = {}) {
   await cryptoReady();
   const dir = opts.dir ?? tmpDir();
   const opened = openDatabase(path.join(dir, "app.db"));
@@ -21,6 +31,30 @@ export async function makeApp(opts: { token?: string; dir?: string; supervisorTo
   const store = new MemorySecretStore();
   const vault = new Vault(opened.db, store, true);
   await vault.init();
-  const app = buildApp({ config: { appToken: opts.token ?? "", supervisorToken: opts.supervisorToken ?? "", updateRepo: "acme/app", githubApiBase: "https://gh.test", allowedOrigins: ["http://tauri.localhost"] }, fetchImpl: opts.fetchImpl, opened, device, vault, logger: pino({ level: "silent" }) });
-  return { app, opened, device, vault, store, dir };
+  const { app, auth } = buildApp({
+    config: { ...TEST_CONFIG, publicDir: opts.publicDir ?? "" },
+    opened,
+    device,
+    vault,
+    logger: pino({ level: "silent" }),
+    now: opts.now,
+  });
+  return { app, auth, opened, device, vault, store, dir };
+}
+
+export const ADMIN = { username: "sep", password: "mat-khau-dai-du-10" };
+
+/** App with the admin account created; `cookie` is a logged-in session header. */
+export async function makeLoggedInApp(opts: Parameters<typeof makeApp>[0] = {}) {
+  const ctx = await makeApp(opts);
+  const r = await ctx.app.inject({ method: "POST", url: "/api/auth/setup", payload: { ...ADMIN, code: ctx.auth.setupCode } });
+  if (r.statusCode !== 200) throw new Error(`setup failed: ${r.body}`);
+  const cookie = sessionCookie(r.headers["set-cookie"]);
+  return { ...ctx, cookie };
+}
+
+export function sessionCookie(setCookie: string | string[] | undefined): string {
+  const first = Array.isArray(setCookie) ? setCookie[0] : setCookie;
+  if (!first) throw new Error("no set-cookie");
+  return first.split(";")[0]!;
 }

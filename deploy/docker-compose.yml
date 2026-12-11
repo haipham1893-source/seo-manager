@@ -1,0 +1,18 @@
+# Runs on the VPS in /opt/seo-manager. Separate from n8n and everything else on that server:
+# own container, own named volume, listens only on 127.0.0.1:3010 (the reverse proxy forwards the subdomain to it).
+services:
+  seo-manager:
+    image: ghcr.io/haipham1893-source/seo-manager:latest
+    container_name: seo-manager
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3010:3000"
+    volumes:
+      - seo-data:/data
+    mem_limit: 512m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+volumes:
+  seo-data:

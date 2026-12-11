@@ -1,43 +1,72 @@
+import fs from "node:fs";
+import path from "node:path";
 import { buildApp } from "./app.js";
-
-type App = ReturnType<typeof buildApp>;
 import type { AppConfig } from "./config.js";
 import { openDatabase, type OpenedDb } from "./db/client.js";
+import { backupDb, pruneBackups } from "./db/backup.js";
 import { createLogger } from "./logger.js";
-import { KeyringSecretStore, MemorySecretStore } from "./security/secret-store.js";
+import { FileSecretStore, MemorySecretStore } from "./security/secret-store.js";
 import { Vault } from "./security/vault.js";
 import { ensureDevice, type DeviceInfo } from "./sync/device.js";
+
+type App = ReturnType<typeof buildApp>["app"];
 
 export interface Running {
   app: App;
   opened: OpenedDb;
   port: number;
   device: DeviceInfo;
+  setupCode: string | null;
   stop(): Promise<void>;
 }
 
-/** Start the backend: open DB (runs migrations), load device identity and vault, listen on 127.0.0.1. */
+/** Start the server: open DB (runs migrations), vault, auth, HTTP. */
 export async function start(config: AppConfig, opts: { logToStdout?: boolean } = {}): Promise<Running> {
   const logger = createLogger({ logDir: config.logDir, level: config.logLevel, toStdout: opts.logToStdout });
+  fs.mkdirSync(config.dataDir, { recursive: true });
   const opened = openDatabase(config.dbFile);
-  const device = ensureDevice(opened.db, config.deviceName);
-  const store = config.secretStore === "memory" ? new MemorySecretStore() : new KeyringSecretStore();
+  const device = ensureDevice(opened.db, "server");
+  const store = config.secretStore === "memory" ? new MemorySecretStore() : new FileSecretStore(path.join(config.dataDir, "secrets.json"));
   const vault = new Vault(opened.db, store, config.fastKdf);
   await vault.init();
-  const app = buildApp({ config, opened, device, vault, logger });
+  const { app, auth } = buildApp({ config, opened, device, vault, logger });
   await app.listen({ host: config.host, port: config.port });
   const addr = app.server.address();
   const port = typeof addr === "object" && addr ? addr.port : config.port;
-  logger.info({ port, deviceId: device.deviceId, dataDir: config.dataDir }, "backend started");
+  logger.info({ port, version: config.appVersion, dataDir: config.dataDir }, "backend started");
+  if (auth.setupCode) {
+    // Printed on stderr so `docker logs` shows it. Only valid until the admin account exists.
+    logger.warn("no admin account yet: open the site and use the setup code from the container log");
+    process.stderr.write(`SETUP CODE: ${auth.setupCode}\n`);
+  }
+
+  let timer: NodeJS.Timeout | null = null;
+  if (config.backupEveryHours > 0) {
+    const run = () => {
+      try {
+        const file = backupDb(opened.sqlite, config.backupDir);
+        pruneBackups(config.backupDir, config.backupKeep);
+        logger.info({ file }, "database backup written");
+      } catch (err) {
+        logger.error({ err }, "database backup failed");
+      }
+    };
+    timer = setInterval(run, config.backupEveryHours * 3_600_000);
+    timer.unref();
+    setTimeout(run, 60_000).unref();
+  }
+
   let stopped = false;
   return {
     app,
     opened,
     port,
     device,
+    setupCode: auth.setupCode,
     async stop() {
       if (stopped) return;
       stopped = true;
+      if (timer) clearInterval(timer);
       await app.close();
       opened.close();
       logger.info("backend stopped");

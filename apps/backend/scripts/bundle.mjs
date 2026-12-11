@@ -1,5 +1,5 @@
-// Bundle the sidecar into one CommonJS file. Native modules stay external and are shipped
-// next to it in node_modules (see apps/desktop/scripts/stage-sidecar.mjs).
+// Bundle the server into one CommonJS file. Native modules stay external and are shipped
+// next to it in node_modules (see Dockerfile).
 import { build } from "esbuild";
 
 await build({
@@ -9,7 +9,7 @@ await build({
   target: "node22",
   format: "cjs",
   outfile: "dist/server.cjs",
-  external: ["better-sqlite3", "@napi-rs/keyring"],
+  external: ["better-sqlite3"],
   sourcemap: true,
   logLevel: "info",
 });
