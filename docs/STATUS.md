@@ -21,6 +21,11 @@ Chưa kiểm tra:
 - Release v0.1.1 đã phát hành tự động (run 48591812046): `SEO-Manager_0.1.1_x64-setup.exe` + `latest.json` có chữ ký.
 - Chưa kiểm tra: cập nhật thật trong app (cần sếp cài 0.1.1, dán mã GitHub, rồi em phát hành 0.1.2 để thử).
 
+## Lỗi 0.1.1 "Backend chưa khởi động được" (C6)
+- Sếp báo 11/12 trên máy thật. Đã sửa ở 0.1.2 (đường dẫn `\\?\`, thư mục làm việc, nhật ký stderr, giao diện hiện lý do).
+- CI run 48732926982: cài thật bộ cài 0.1.2 trên windows-latest, mở app, backend ghi "backend started" trong 90 giây. Release v0.1.2 đã phát hành.
+- Chưa xác nhận nguyên nhân gốc trên máy sếp (chưa có log 0.1.1); chờ sếp cài 0.1.2.
+
 ## Vấn đề mở
 - Bộ cài 32 MiB (nén) vì kèm node.exe. Bộ cài chưa ký số nên Windows SmartScreen sẽ cảnh báo. Cân nhắc tối ưu ở giai đoạn 10.
 - Fastify cảnh báo không đáng kể; không có lỗi.
