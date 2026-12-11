@@ -12,7 +12,8 @@ import { outboxStats, SyncWriter } from "./sync/outbox.js";
 import { findUpdateSource, GithubError } from "./updates/github.js";
 
 export interface AppDeps {
-  config: Pick<AppConfig, "appToken"> & Partial<Pick<AppConfig, "appVersion" | "supervisorToken" | "updateRepo" | "githubApiBase">>;
+  config: Pick<AppConfig, "appToken"> &
+    Partial<Pick<AppConfig, "appVersion" | "supervisorToken" | "updateRepo" | "githubApiBase" | "allowedOrigins">>;
   fetchImpl?: typeof fetch;
   opened: OpenedDb;
   device: DeviceInfo;
@@ -43,6 +44,29 @@ export function buildApp(deps: AppDeps) {
   const app = Fastify({ loggerInstance: deps.logger, bodyLimit: 1024 * 1024 });
   const writer = new SyncWriter(deps.opened.db, deps.device.deviceId, deps.now);
   const sites = new WebsitesRepo(deps.opened.db, writer);
+
+  // CORS for the webview. The UI is served from another origin (http://tauri.localhost), so the browser
+  // sends a preflight OPTIONS without our token first; answer it before the token check. The token is
+  // still required on every real request. Allow-Private-Network: Chromium/WebView2 asks for it when a
+  // page calls a loopback address.
+  const origins = new Set(deps.config.allowedOrigins ?? []);
+  app.addHook("onRequest", async (req, reply) => {
+    const origin = req.headers.origin;
+    if (origin && origins.has(origin)) {
+      reply.header("access-control-allow-origin", origin);
+      reply.header("vary", "Origin");
+    }
+    if (req.method === "OPTIONS") {
+      if (!origin || !origins.has(origin)) return reply.code(403).send();
+      return reply
+        .code(204)
+        .header("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE")
+        .header("access-control-allow-headers", "content-type, x-app-token")
+        .header("access-control-allow-private-network", "true")
+        .header("access-control-max-age", "600")
+        .send();
+    }
+  });
 
   app.addHook("onRequest", async (req, reply) => {
     if (!tokenOk(deps.config.appToken, req.headers["x-app-token"])) {

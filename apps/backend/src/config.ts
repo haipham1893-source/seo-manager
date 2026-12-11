@@ -29,6 +29,11 @@ export interface AppConfig {
   /** GitHub "owner/name" whose Releases hold the installer and latest.json. */
   updateRepo: string;
   githubApiBase: string;
+  /**
+   * Web origins allowed to call the API from the app's webview (CORS). Tauri 2 serves the UI from
+   * http://tauri.localhost on Windows (tauri://localhost elsewhere); Vite dev server is localhost:1420.
+   */
+  allowedOrigins: string[];
 }
 
 export function defaultDataDir(): string {
@@ -56,5 +61,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     supervisorToken: env.SEO_SUPERVISOR_TOKEN ?? "",
     updateRepo: env.SEO_UPDATE_REPO ?? "haipham1893-source/seo-manager",
     githubApiBase: env.SEO_GITHUB_API ?? "https://api.github.com",
+    allowedOrigins: ["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost", "http://localhost:1420"],
   };
 }

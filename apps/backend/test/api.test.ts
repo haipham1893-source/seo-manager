@@ -38,4 +38,25 @@ describe("HTTP API", () => {
     expect(r.json().recoveryCode).toMatch(/^([0-9A-F]{8}-){7}[0-9A-F]{8}$/);
     expect((await app.inject({ method: "GET", url: "/security/status" })).json()).toEqual({ syncKeySet: true });
   });
+
+  it("answers the webview's CORS preflight without the token, and only for app origins", async () => {
+    const { app } = await makeApp({ token: "s3cret-token" });
+    const pre = await app.inject({
+      method: "OPTIONS",
+      url: "/websites",
+      headers: { origin: "http://tauri.localhost", "access-control-request-method": "POST", "access-control-request-headers": "content-type,x-app-token" },
+    });
+    expect(pre.statusCode).toBe(204);
+    expect(pre.headers["access-control-allow-origin"]).toBe("http://tauri.localhost");
+    expect(String(pre.headers["access-control-allow-headers"])).toContain("x-app-token");
+    expect(pre.headers["access-control-allow-private-network"]).toBe("true");
+    const real = await app.inject({ method: "GET", url: "/health", headers: { origin: "http://tauri.localhost", "x-app-token": "s3cret-token" } });
+    expect(real.statusCode).toBe(200);
+    expect(real.headers["access-control-allow-origin"]).toBe("http://tauri.localhost");
+    const evil = await app.inject({ method: "OPTIONS", url: "/websites", headers: { origin: "https://evil.example" } });
+    expect(evil.statusCode).toBe(403);
+    expect(evil.headers["access-control-allow-origin"]).toBeUndefined();
+    const noTok = await app.inject({ method: "GET", url: "/health", headers: { origin: "http://tauri.localhost" } });
+    expect(noTok.statusCode).toBe(401);
+  });
 });

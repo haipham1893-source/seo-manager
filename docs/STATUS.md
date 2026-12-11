@@ -24,7 +24,7 @@ Chưa kiểm tra:
 ## Lỗi 0.1.1 "Backend chưa khởi động được" (C6)
 - Sếp báo 11/12 trên máy thật. Đã sửa ở 0.1.2 (đường dẫn `\\?\`, thư mục làm việc, nhật ký stderr, giao diện hiện lý do).
 - CI run 48732926982: cài thật bộ cài 0.1.2 trên windows-latest, mở app, backend ghi "backend started" trong 90 giây. Release v0.1.2 đã phát hành.
-- Chưa xác nhận nguyên nhân gốc trên máy sếp (chưa có log 0.1.1); chờ sếp cài 0.1.2.
+- 0.1.2 trên máy sếp: "Failed to fetch". Nguyên nhân thật: thiếu CORS cho webview (C7), sửa ở 0.1.3. Lỗi "chưa khởi động được" ở 0.1.1 nhiều khả năng cùng gốc (UI không gọi được backend) cộng chờ 10 giây quá ngắn.
 
 ## Vấn đề mở
 - Bộ cài 32 MiB (nén) vì kèm node.exe. Bộ cài chưa ký số nên Windows SmartScreen sẽ cảnh báo. Cân nhắc tối ưu ở giai đoạn 10.

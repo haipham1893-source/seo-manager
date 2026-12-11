@@ -21,6 +21,6 @@ export async function makeApp(opts: { token?: string; dir?: string; supervisorTo
   const store = new MemorySecretStore();
   const vault = new Vault(opened.db, store, true);
   await vault.init();
-  const app = buildApp({ config: { appToken: opts.token ?? "", supervisorToken: opts.supervisorToken ?? "", updateRepo: "acme/app", githubApiBase: "https://gh.test" }, fetchImpl: opts.fetchImpl, opened, device, vault, logger: pino({ level: "silent" }) });
+  const app = buildApp({ config: { appToken: opts.token ?? "", supervisorToken: opts.supervisorToken ?? "", updateRepo: "acme/app", githubApiBase: "https://gh.test", allowedOrigins: ["http://tauri.localhost"] }, fetchImpl: opts.fetchImpl, opened, device, vault, logger: pino({ level: "silent" }) });
   return { app, opened, device, vault, store, dir };
 }

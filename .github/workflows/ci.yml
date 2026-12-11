@@ -48,7 +48,7 @@ jobs:
             echo "::warning::no signing key, building without updater artifacts"
             pnpm --filter @seo/desktop tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
           fi
-      - name: Install the built installer and check the app starts its backend
+      - name: Install the built installer and check the app UI reaches its backend
         shell: pwsh
         run: |
           $exe = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
@@ -61,13 +61,18 @@ jobs:
           $ok = $false
           for ($i = 0; $i -lt 90; $i++) {
             Start-Sleep -Seconds 1
-            if ((Test-Path $log) -and (Select-String -Path $log -Pattern "backend started" -Quiet)) { $ok = $true; break }
+            if (-not (Test-Path $log)) { continue }
+            # Only the UI calls /security/status. Pass when such a request completed with 200: that proves
+            # the webview -> backend path (CORS, token) works, not just that the backend process started.
+            $lines = Get-Content $log | ForEach-Object { try { $_ | ConvertFrom-Json } catch { $null } } | Where-Object { $_ }
+            $ids = $lines | Where-Object { $_.msg -eq "incoming request" -and $_.req.url -eq "/security/status" } | ForEach-Object { $_.reqId }
+            if ($lines | Where-Object { $_.msg -eq "request completed" -and $ids -contains $_.reqId -and $_.res.statusCode -eq 200 }) { $ok = $true; break }
           }
           Write-Host "--- backend.log"; if (Test-Path $log) { Get-Content $log -Tail 30 }
           Write-Host "--- sidecar-stderr.log"; Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter sidecar-stderr.log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName; Get-Content $_.FullName -Tail 40 }
           Get-Process node -ErrorAction SilentlyContinue | Select-Object Id, Path | Out-String | Write-Host
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-          if (-not $ok) { Write-Error "installed app did not start its backend within 90 s"; exit 1 }
+          if (-not $ok) { Write-Error "installed app UI did not get a 200 from its backend within 90 s"; exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: seo-manager-windows-installer
