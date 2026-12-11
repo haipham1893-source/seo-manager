@@ -9,15 +9,30 @@ export interface BackendInfo {
 
 let cached: BackendInfo | null = null;
 
-/** Ask the Rust shell where the sidecar listens. Retries while the sidecar is (re)starting. */
+interface BackendStatus {
+  info: BackendInfo | null;
+  lastError: string | null;
+  restarts: number;
+  gaveUp: boolean;
+  stderrLog: string | null;
+}
+
+/**
+ * Ask the Rust shell where the sidecar listens. Waits while it (re)starts: the first start after
+ * install can be slow while Windows scans node.exe. Fails fast with the real reason if the shell gave up.
+ */
 export async function backendInfo(force = false): Promise<BackendInfo> {
   if (cached && !force) return cached;
-  for (let i = 0; i < 50; i++) {
-    const info = await invoke<BackendInfo | null>("backend_info");
-    if (info) return (cached = info);
-    await new Promise((r) => setTimeout(r, 200));
+  let last: BackendStatus | null = null;
+  for (let i = 0; i < 120; i++) {
+    last = await invoke<BackendStatus>("backend_status");
+    if (last.info) return (cached = { ...last.info, restarts: last.restarts });
+    if (last.gaveUp) break;
+    await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error("Backend chưa khởi động được");
+  const why = last?.lastError ? ` Lý do: ${last.lastError}.` : "";
+  const where = last?.stderrLog ? ` Nhật ký: ${last.stderrLog} và %APPDATA%\\SeoManager\\logs\\backend.log` : "";
+  throw new Error(`Backend chưa khởi động được (đã thử ${last?.restarts ?? 0} lần).${why}${where}`);
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {

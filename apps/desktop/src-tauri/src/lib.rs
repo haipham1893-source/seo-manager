@@ -6,6 +6,11 @@ use std::sync::Arc;
 use tauri::{Manager, RunEvent, State};
 
 #[tauri::command]
+fn backend_status(sidecar: State<'_, Arc<Sidecar>>) -> sidecar::BackendStatus {
+    sidecar.status()
+}
+
+#[tauri::command]
 fn backend_info(sidecar: State<'_, Arc<Sidecar>>) -> Option<BackendInfo> {
     sidecar.info()
 }
@@ -20,7 +25,7 @@ pub fn run() {
             app.manage(sc);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![backend_info, updater::check_update, updater::install_update])
+        .invoke_handler(tauri::generate_handler![backend_info, backend_status, updater::check_update, updater::install_update])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 

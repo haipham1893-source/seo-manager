@@ -25,6 +25,8 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
+  // stderr goes to sidecar-stderr.log (written by the shell): keep the full trace there.
+  process.stderr.write(`[fatal] ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
   process.stdout.write(JSON.stringify({ event: "fatal", message: err instanceof Error ? err.message : String(err) }) + "\n");
   process.exit(1);
 });

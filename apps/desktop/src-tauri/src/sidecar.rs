@@ -34,19 +34,34 @@ pub struct Launch {
     pub node: PathBuf,
     pub entry: PathBuf,
     pub app_version: String,
+    /// Where the backend's stderr goes (crash traces before its own logger starts).
+    pub stderr_log: Option<PathBuf>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackendStatus {
+    pub info: Option<BackendInfo>,
+    pub last_error: Option<String>,
+    pub restarts: u32,
+    pub gave_up: bool,
+    pub stderr_log: Option<String>,
 }
 
 /// Release: bundled node.exe + bundled backend under the resource dir.
 /// Debug: `node` from PATH + apps/backend/dist/server.cjs from the repo.
 pub fn resolve_launch(app: &AppHandle) -> Result<Launch, Box<dyn std::error::Error>> {
     let app_version = app.package_info().version.to_string();
+    let stderr_log = app.path().app_log_dir().ok().map(|d| d.join("sidecar-stderr.log"));
     if cfg!(debug_assertions) {
         let entry = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../backend/dist/server.cjs");
-        return Ok(Launch { node: PathBuf::from("node"), entry, app_version });
+        return Ok(Launch { node: PathBuf::from("node"), entry, app_version, stderr_log });
     }
-    let res = app.path().resource_dir()?;
+    // resource_dir() can be a verbatim path (\\?\C:\...). Node mishandles those when it resolves
+    // node_modules, so hand it a plain C:\... path.
+    let res = dunce::simplified(&app.path().resource_dir()?).to_path_buf();
     let node = if cfg!(windows) { res.join("node").join("node.exe") } else { res.join("node").join("node") };
-    Ok(Launch { node, entry: res.join("backend").join("server.cjs"), app_version })
+    Ok(Launch { node, entry: res.join("backend").join("server.cjs"), app_version, stderr_log })
 }
 
 fn random_hex() -> String {
@@ -63,6 +78,8 @@ pub struct Sidecar {
     stdin: Mutex<Option<ChildStdin>>,
     stopping: AtomicBool,
     restarts: AtomicU32,
+    last_error: Mutex<Option<String>>,
+    gave_up: AtomicBool,
 }
 
 impl Sidecar {
@@ -76,6 +93,8 @@ impl Sidecar {
             stdin: Mutex::new(None),
             stopping: AtomicBool::new(false),
             restarts: AtomicU32::new(0),
+            last_error: Mutex::new(None),
+            gave_up: AtomicBool::new(false),
         }
     }
 
@@ -87,7 +106,18 @@ impl Sidecar {
     /// Start supervising again after `shutdown` (used when an update install fails).
     pub fn resume(self: Arc<Self>) {
         self.stopping.store(false, Ordering::SeqCst);
+        self.gave_up.store(false, Ordering::SeqCst);
         self.start();
+    }
+
+    pub fn status(&self) -> BackendStatus {
+        BackendStatus {
+            info: self.info(),
+            last_error: self.last_error.lock().unwrap().clone(),
+            restarts: self.restarts.load(Ordering::SeqCst),
+            gave_up: self.gave_up.load(Ordering::SeqCst),
+            stderr_log: self.launch.stderr_log.as_ref().map(|p| p.display().to_string()),
+        }
     }
 
     pub fn info(&self) -> Option<BackendInfo> {
@@ -102,6 +132,7 @@ impl Sidecar {
                 let started = Instant::now();
                 if let Err(e) = self.run_once() {
                     eprintln!("[sidecar] {e}");
+                    *self.last_error.lock().unwrap() = Some(e);
                 }
                 if self.stopping.load(Ordering::SeqCst) {
                     break;
@@ -111,6 +142,7 @@ impl Sidecar {
                 recent.push(Instant::now());
                 if recent.len() > MAX_RESTARTS {
                     eprintln!("[sidecar] too many restarts, giving up");
+                    self.gave_up.store(true, Ordering::SeqCst);
                     break;
                 }
                 // A run that lasted a while resets the backoff.
@@ -133,14 +165,19 @@ impl Sidecar {
             .env("SEO_APP_VERSION", &self.launch.app_version)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
+            .stderr(self.stderr_target());
+        if let Some(dir) = self.launch.entry.parent() {
+            cmd.current_dir(dir);
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = cmd.spawn().map_err(|e| format!("cannot start backend: {e}"))?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("cannot start backend ({}): {e}", self.launch.node.display()))?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         *self.stdin.lock().unwrap() = child.stdin.take();
         *self.child.lock().unwrap() = Some(child);
@@ -149,6 +186,7 @@ impl Sidecar {
         if let Some(Ok(line)) = lines.next() {
             let v: serde_json::Value = serde_json::from_str(&line).map_err(|e| format!("bad ready line: {e}"))?;
             if v["event"] == "ready" {
+                *self.last_error.lock().unwrap() = None;
                 *self.info.lock().unwrap() = Some(BackendInfo {
                     port: v["port"].as_u64().unwrap_or(0) as u16,
                     token: self.token.clone(),
@@ -156,7 +194,13 @@ impl Sidecar {
                     restarts: self.restarts.load(Ordering::SeqCst),
                 });
             } else {
-                return Err(format!("backend failed to start: {line}"));
+                let msg = v["message"].as_str().map(str::to_string).unwrap_or(line);
+                return Err(format!("backend failed to start: {msg}"));
+            }
+        } else {
+            if let Some(mut c) = self.child.lock().unwrap().take() {
+                let code = c.wait().ok().and_then(|s| s.code());
+                return Err(format!("backend exited before it was ready (exit code {code:?})"));
             }
         }
         // Drain stdout until the process ends.
@@ -165,6 +209,17 @@ impl Sidecar {
             let _ = c.wait();
         }
         Ok(())
+    }
+
+    fn stderr_target(&self) -> Stdio {
+        let Some(path) = &self.launch.stderr_log else { return Stdio::null() };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        match std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            Ok(f) => Stdio::from(f),
+            Err(_) => Stdio::null(),
+        }
     }
 
     /// Close stdin so the backend shuts down cleanly; kill it if it does not exit in time.

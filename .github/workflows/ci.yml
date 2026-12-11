@@ -48,6 +48,26 @@ jobs:
             echo "::warning::no signing key, building without updater artifacts"
             pnpm --filter @seo/desktop tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
           fi
+      - name: Install the built installer and check the app starts its backend
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process -FilePath $exe.FullName -ArgumentList "/S" -Wait
+          $dir = Join-Path $env:LOCALAPPDATA "SEO Manager"
+          Get-ChildItem $dir -Recurse -Depth 1 | Select-Object FullName | Out-String | Write-Host
+          $app = Get-ChildItem $dir -Filter *.exe | Where-Object { $_.Name -notlike "uninstall*" } | Select-Object -First 1
+          $p = Start-Process -FilePath $app.FullName -PassThru
+          $log = Join-Path $env:APPDATA "SeoManager\logs\backend.log"
+          $ok = $false
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep -Seconds 1
+            if ((Test-Path $log) -and (Select-String -Path $log -Pattern "backend started" -Quiet)) { $ok = $true; break }
+          }
+          Write-Host "--- backend.log"; if (Test-Path $log) { Get-Content $log -Tail 30 }
+          Write-Host "--- sidecar-stderr.log"; Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter sidecar-stderr.log -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName; Get-Content $_.FullName -Tail 40 }
+          Get-Process node -ErrorAction SilentlyContinue | Select-Object Id, Path | Out-String | Write-Host
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { Write-Error "installed app did not start its backend within 90 s"; exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: seo-manager-windows-installer
