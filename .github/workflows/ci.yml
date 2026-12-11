@@ -50,7 +50,21 @@ jobs:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          # Normalise a pasted key: drop CR and stray spaces, rebuild line breaks if it was pasted on one line.
+          python3 - <<'PY'
+          import os, re
+          k = os.environ["SSH_KEY"].replace("\r", "").strip()
+          m = re.search(r"-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----", k, re.S)
+          if not m:
+              raise SystemExit("VPS_SSH_KEY does not contain a -----BEGIN ... PRIVATE KEY----- block")
+          body = re.sub(r"\s+", "", m.group(2))
+          lines = [body[i:i + 70] for i in range(0, len(body), 70)]
+          out = f"-----BEGIN {m.group(1)}-----\n" + "\n".join(lines) + f"\n-----END {m.group(1)}-----\n"
+          path = os.path.expanduser("~/.ssh/id_deploy")
+          open(path, "w").write(out)
+          os.chmod(path, 0o600)
+          PY
+          ssh-keygen -l -f ~/.ssh/id_deploy || { echo "::error::VPS_SSH_KEY is not a valid private key"; exit 1; }
           O="-i $HOME/.ssh/id_deploy -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
           ssh $O "$VPS_USER@$VPS_HOST" 'mkdir -p /opt/seo-manager'
           scp $O deploy/docker-compose.yml "$VPS_USER@$VPS_HOST:/opt/seo-manager/docker-compose.yml"
