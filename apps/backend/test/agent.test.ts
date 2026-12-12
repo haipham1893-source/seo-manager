@@ -44,11 +44,13 @@ describe("local image agent (W23)", () => {
     files[1]!.size = 201;
     r = (await app.inject({ method: "POST", url: "/api/agent/sync", headers: h, payload: { files } })).json();
     expect(r.needThumbs).toEqual(["Dự án/Vinhomes Ocean Park/căn hộ mẫu.png"]);
+    await app.inject({ method: "POST", url: "/api/agent/thumbs", headers: h, payload: { items: [{ path: r.needThumbs[0], dataBase64: JPEG_B64 }] } });
 
     const site = (await app.inject({ method: "POST", url: "/api/websites", headers: { cookie }, payload: { name: "A", url: "https://a.vn" } })).json();
     const found = (await app.inject({ method: "GET", url: `/api/websites/${site.id}/images?source=local&q=${encodeURIComponent("phoi canh ocean park")}`, headers: { cookie } })).json();
-    expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ source: "local", wpId: null, title: "phối cảnh tổng thể" });
+    // best match first; the other image in the same project folder also matches "ocean park"
+    expect(found.map((x: { title: string }) => x.title)).toEqual(["phối cảnh tổng thể", "căn hộ mẫu"]);
+    expect(found[0]).toMatchObject({ source: "local", wpId: null });
     expect(found[0].url).toMatch(/^local:/);
     // whole words: "ho" does not match "vinhomes", "can" does not match "canh"
     const can = (await app.inject({ method: "GET", url: `/api/websites/${site.id}/images?source=local&q=${encodeURIComponent("căn hộ mẫu")}`, headers: { cookie } })).json();

@@ -111,7 +111,7 @@ function Send-Thumbs([int]$max) {
   $items = @()
   while ($script:Queue.Count -gt 0 -and $items.Count -lt $max) {
     $p = $script:Queue.Dequeue()
-    $full = Join-Path $script:Root ($p.Replace('/', '\'))
+    $full = [IO.Path]::Combine($script:Root, $p.Replace('/', '\'))
     try {
       $img = Load-Image $full
       try { $items += @{ path = $p; dataBase64 = [Convert]::ToBase64String((To-Jpeg $img 320 75)) } } finally { $img.Dispose() }
@@ -122,10 +122,11 @@ function Send-Thumbs([int]$max) {
 
 function Serve($req) {
   try {
-    $full = [IO.Path]::GetFullPath((Join-Path $script:Root (([string]$req.path).Replace('/', '\'))))
-    $ext = [IO.Path]::GetExtension($full).ToLowerInvariant()
+    $rel = ([string]$req.path).Replace('/', '\')
+    $ext = [IO.Path]::GetExtension($rel).ToLowerInvariant()
     # Only files inside the chosen folder, only images.
-    if (-not $full.StartsWith($script:Root + '\', [StringComparison]::OrdinalIgnoreCase) -or -not ($Exts -contains $ext)) { throw "duong dan khong hop le" }
+    if ($rel -match '(^|\\)\.\.(\\|$)' -or $rel.Contains(':') -or $rel.StartsWith('\') -or -not ($Exts -contains $ext)) { throw "duong dan khong hop le" }
+    $full = [IO.Path]::Combine($script:Root, $rel)
     if (-not (Test-Path -LiteralPath $full)) { throw "khong con file" }
     $data = [IO.File]::ReadAllBytes($full)
     $mime = @{ '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.png' = 'image/png'; '.gif' = 'image/gif' }[$ext]
