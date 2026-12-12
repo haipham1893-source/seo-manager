@@ -86,7 +86,10 @@ function GscCard() {
     <div className="card grid2">
       <div className="stack">
         <h2>Google Search Console</h2>
-        {!st ? <p className="muted">Đang tải…</p> : st.configured ? (
+        {st?.mode === "service_account" && (
+          <div className="note">Đang dùng service account <code>{st.clientEmail}</code> nhưng Search Console chưa cho quyền. Chuyển sang <b>Đăng nhập Google</b> bên dưới (dễ hơn, không cần thêm email nào).</div>
+        )}
+        {!st ? <p className="muted">Đang tải…</p> : st.mode === "oauth" ? (
           <>
             <p>Đã kết nối {st.mode === "oauth" ? "bằng tài khoản Google" : "bằng service account"} <code>{st.clientEmail ?? ""}</code></p>
             {st.error && <div className="error">Google báo lỗi khi đọc dữ liệu ({st.error}). {st.mode === "oauth" ? "Bấm Đăng nhập Google lại." : ""}</div>}
@@ -127,9 +130,10 @@ function GscCard() {
         )}
         {msg && <p className="note">{msg}</p>}
         {err && <div className="error">{err}</div>}
-        {st && !st.configured && (
+        {st && st.mode !== "oauth" && (
           <details open={showSa} onToggle={(e) => setShowSa((e.target as HTMLDetailsElement).open)}>
             <summary className="small muted">Cách khác: file khóa service account</summary>
+            {st.mode === "service_account" && <button type="button" className="btn small ghost danger" onClick={() => { if (window.confirm("Gỡ file khóa service account?")) void act("rmkey", async () => { await api("/gsc/key", { method: "DELETE" }); await load(); }); }}>Gỡ service account</button>}
             <p className="small muted">Chỉ dùng khi Search Console thêm được email service account (Google đang lỗi “không tìm thấy email” với service account mới).</p>
             <label className="btn file">
               {busy === "key" ? "Đang kiểm tra…" : "Chọn file khóa JSON"}
