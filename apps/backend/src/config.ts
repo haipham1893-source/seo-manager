@@ -10,6 +10,8 @@ export interface AppConfig {
   dbFile: string;
   logDir: string;
   backupDir: string;
+  /** Thumbnails sent by the image agent on the boss's computers (W23). */
+  thumbDir: string;
   /** 127.0.0.1 by default; the container sets 0.0.0.0 and Docker publishes it on 127.0.0.1 of the VPS only. */
   host: string;
   /** 0 = pick a free port (tests). */
@@ -47,6 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     dbFile: path.join(dataDir, "app.db"),
     logDir: path.join(dataDir, "logs"),
     backupDir: path.join(dataDir, "backups"),
+    thumbDir: path.join(dataDir, "thumbs"),
     host: env.SEO_HOST ?? "127.0.0.1",
     port: Number(env.SEO_PORT ?? 0),
     logLevel: env.SEO_LOG_LEVEL ?? "info",

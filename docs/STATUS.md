@@ -30,3 +30,9 @@ Chờ sếp:
 - VPS: 2 web (duan-batdongsan.com, vinhomes-center.com) đã nối WordPress (2.812 bài), Search Console đăng nhập Google (OAuth) đã tải dữ liệu, token Claude đã lưu (đã gọi thử thành công khi lưu). Chưa có bài Claude, chưa có từ khóa theo dõi.
 - C12 (lỗi WordPress), C13 (OAuth GSC), C14/W18 (Tổng quan + cơ hội từ khóa, test overview). Tổng backend 50 test.
 - Còn: T9 làm lại giao diện cho sếp duyệt.
+
+### T19 (12/12): phần mềm lấy ảnh trên máy tính (W23, D16, C19)
+- Sếp không muốn dùng Drive (hết chỗ). Thay bằng agent PowerShell 5.1 (`apps/web/public/agent.ps1`, phục vụ ở `/agent.ps1`), tải file `SeoManagerAnh.cmd` gắn mã riêng ở Cài đặt → chọn thư mục → chạy ngầm, lối tắt Startup, token mã hóa DPAPI, tự cập nhật khi script trên app đổi (so SHA-256).
+- Backend: `agent/service.ts` (LocalAgents: token băm, đồng bộ danh sách file, ảnh nhỏ ở `/data/thumbs`, tìm theo tên không dấu, xin ảnh gốc qua long poll 25 giây, máy tắt >75 giây → agent_offline), migration 8. Nguồn ảnh `local` đứng sau Media web khi tự chọn; Drive vẫn còn code nhưng ẩn khỏi giao diện.
+- Test: agent.test.ts (5) trên Linux; agent-windows.test.ts chạy agent.ps1 thật trên windows-latest (CI job agent-windows, deploy chờ job này).
+- Còn: sếp cài trên máy nhà/công ty.

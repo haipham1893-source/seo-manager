@@ -20,3 +20,4 @@
 | C16 | 12/12/2026 | Thêm W20: tự đăng bài lên Fanpage Facebook (D15) | Sếp muốn viết bài xong đăng luôn lên fanpage; Meta Graph API miễn phí |
 | C17 | 12/12/2026 | Thêm W21: thư viện ảnh nhiều nguồn (Media web, Fanpage, Openverse), sẵn chỗ cho Zalo; không dùng Google Images | Sếp muốn tự lấy ảnh từ Google/Fanpage, sau này Zalo. Google Custom Search đóng 01/01/2027 và ảnh Google phần lớn có bản quyền → thay bằng nguồn hợp pháp miễn phí |
 | C18 | 12/12/2026 | Thêm W22: ảnh từ thư mục máy tính qua Google Drive (thêm quyền drive.readonly vào Đăng nhập Google, cần đăng nhập lại); Claude viết caption Fanpage cho bài cũ | Sếp: caption Fanpage trống, muốn lấy ảnh từ thư mục trên máy tính. Drive không cần cài agent, chạy được cả hai máy |
+| C19 | 12/12/2026 | Thêm W23: phần mềm lấy ảnh trên máy tính (D16), thay cho thư mục Drive trên giao diện (code Drive giữ lại nhưng ẩn) | Sếp: Drive còn ít chỗ, muốn phần mềm đồng bộ ảnh xem trước, chọn ảnh nào mới đẩy lên |

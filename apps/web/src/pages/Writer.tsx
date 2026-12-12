@@ -329,7 +329,7 @@ function ImagesPanel({ a, siteId, onChange }: { a: Article; siteId: string; onCh
       ))}
       {editable && <>
         <div className="seg">
-          {([["wp", "Media web"], ["drive", "Máy tính (Drive)"], ["fanpage", "Fanpage"], ["openverse", "Bản quyền mở"]] as const).map(([k, l]) => (
+          {([["wp", "Media web"], ["local", "Máy tính"], ["fanpage", "Fanpage"], ["openverse", "Bản quyền mở"]] as const).map(([k, l]) => (
             <button key={k} className={source === k ? "on" : ""} onClick={() => { setSource(k); setResults(null); void search(k); }}>{l}</button>
           ))}
         </div>
@@ -337,9 +337,9 @@ function ImagesPanel({ a, siteId, onChange }: { a: Article; siteId: string; onCh
           <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void search()} placeholder="Từ khóa tìm ảnh" />
           <button className="btn small" onClick={() => void search()} disabled={!!busy}>{busy === "search" ? "…" : "Tìm"}</button>
         </div>
-        {busy === "import" && <p className="small muted" style={{ margin: 0 }}>Đang đưa ảnh vào Media của web…</p>}
+        {busy === "import" && <p className="small muted" style={{ margin: 0 }}>{source === "local" ? "Đang lấy ảnh gốc từ máy tính rồi đưa vào Media của web…" : "Đang đưa ảnh vào Media của web…"}</p>}
         {source === "openverse" && <p className="small muted" style={{ margin: 0 }}>Chỉ ảnh giấy phép mở cho dùng thương mại; tên tác giả tự ghi dưới ảnh.</p>}
-        {results && (results.length === 0 ? <p className="small muted" style={{ margin: 0 }}>{source === "fanpage" ? "Không có ảnh Fanpage nào có chú thích khớp (hoặc web chưa gắn Fanpage)." : source === "drive" ? "Không thấy ảnh khớp trong thư mục Drive (hoặc chưa thiết lập, xem Cài đặt)." : "Không thấy ảnh nào. Thử từ ngắn hơn (vd: tên dự án)."}</p> : (
+        {results && (results.length === 0 ? <p className="small muted" style={{ margin: 0 }}>{source === "fanpage" ? "Không có ảnh Fanpage nào có chú thích khớp (hoặc web chưa gắn Fanpage)." : source === "local" ? "Không thấy ảnh khớp trên máy tính đang bật (hoặc chưa cài phần mềm lấy ảnh, xem Cài đặt). Ảnh tìm theo tên thư mục và tên file." : "Không thấy ảnh nào. Thử từ ngắn hơn (vd: tên dự án)."}</p> : (
           <div className="img-grid">
             {results.map((m) => {
               const used = a.images.some((i) => i.url === m.url || (m.wpId !== null && i.wpId === m.wpId));

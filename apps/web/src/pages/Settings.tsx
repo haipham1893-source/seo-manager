@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ClaudeCard } from "./Writer";
 import { FacebookCard } from "./Facebook";
-import { api, errText, type GscStatus, type SystemInfo } from "../api";
+import { api, errText, type GscStatus, type LocalAgent, type SystemInfo } from "../api";
 
 export function Settings({ sys, onLoggedOut }: { sys: SystemInfo | null; onLoggedOut: () => void }) {
   return (
@@ -10,7 +10,7 @@ export function Settings({ sys, onLoggedOut }: { sys: SystemInfo | null; onLogge
       <ClaudeCard />
       <GscCard />
       <FacebookCard />
-      <DriveCard />
+      <AgentCard />
       <div className="grid2">
         <PasswordCard onLoggedOut={onLoggedOut} />
         <div className="card stack">
@@ -169,28 +169,76 @@ function GscCard() {
   );
 }
 
-function DriveCard() {
-  const [st, setSt] = useState<{ ready: boolean; folder: string; files: number } | null>(null);
-  useEffect(() => void api<{ ready: boolean; folder: string; files: number }>("/drive/status").then(setSt).catch(() => undefined), []);
+function AgentCard() {
+  const [list, setList] = useState<LocalAgent[] | null>(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const load = () => void api<LocalAgent[]>("/agents").then(setList).catch((e) => setErr(errText(e)));
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15_000);
+    return () => clearInterval(t);
+  }, []);
+  const download = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await fetch("/api/agents/installer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: name.trim() || "Máy tính" }) });
+      if (!r.ok) throw new Error(`Lỗi ${r.status}`);
+      const url = URL.createObjectURL(await r.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "SeoManagerAnh.cmd";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setName("");
+      load();
+    } catch (e2) {
+      setErr(errText(e2));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (a: LocalAgent) => {
+    if (!confirm(`Gỡ "${a.name}"? Phần mềm trên máy đó sẽ ngừng gửi ảnh, ảnh xem trước của máy đó bị xóa khỏi app.`)) return;
+    await api(`/agents/${a.id}`, { method: "DELETE" }).catch((e) => setErr(errText(e)));
+    load();
+  };
   return (
     <div className="card grid2">
       <div className="stack">
-        <h2>Ảnh từ máy tính (qua Google Drive)</h2>
-        {!st ? <p className="muted">Đang tải…</p> : st.ready ? (
-          <p><span className="badge ok">Đã kết nối</span> Thư mục <code>{st.folder}</code>: {st.files} ảnh. Claude viết bài sẽ tự tìm ảnh ở đây (sau Media web).</p>
-        ) : (
-          <p className="note">Chưa cho phép đọc Google Drive. Làm bước 1–2 bên cạnh rồi bấm <b>Đăng nhập lại</b> ở thẻ Google Search Console phía trên, tích quyền xem Google Drive.</p>
+        <h2>Ảnh từ máy tính</h2>
+        <p className="small muted" style={{ margin: 0 }}>Phần mềm nhỏ chạy ngầm trên máy nhà / máy công ty: gửi ảnh xem trước và tên file lên đây. Khi chọn ảnh cho bài, máy mới gửi ảnh gốc lên rồi app đưa vào Media của web. Không tốn chỗ Google Drive.</p>
+        {list === null ? <p className="muted">Đang tải…</p> : list.length === 0 ? <p className="note">Chưa có máy nào. Đặt tên máy rồi bấm tải phần mềm.</p> : (
+          <table className="table small">
+            <thead><tr><th>Máy</th><th>Thư mục</th><th>Ảnh</th><th>Trạng thái</th><th></th></tr></thead>
+            <tbody>{list.map((a) => (
+              <tr key={a.id}>
+                <td>{a.name}{a.computer && <div className="muted">{a.computer}</div>}</td>
+                <td style={{ wordBreak: "break-all" }}>{a.folder || <span className="muted">chưa chọn</span>}</td>
+                <td>{a.thumbs < a.images ? `${a.thumbs}/${a.images}` : a.images}</td>
+                <td>{a.online ? <span className="badge ok">Đang bật</span> : <span className="badge">{a.lastSeen ? `Tắt (${new Date(a.lastSeen).toLocaleString("vi-VN")})` : "Chưa cài"}</span>}</td>
+                <td><button className="btn small ghost danger" onClick={() => void remove(a)}>Gỡ</button></td>
+              </tr>
+            ))}</tbody>
+          </table>
         )}
-        <p className="small muted" style={{ margin: 0 }}>Ảnh được tìm theo tên thư mục con và tên file, nên đặt thư mục con theo tên dự án (vd: “Vinhomes Tâm Xá”).</p>
+        <form className="row" onSubmit={download}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Tên máy, vd: Máy nhà" maxLength={60} />
+          <button className="btn primary" disabled={busy}>{busy ? "…" : "Tải phần mềm cho máy này"}</button>
+        </form>
+        {err && <p className="error">{err}</p>}
       </div>
       <div className="help">
-        <h3>Thiết lập một lần</h3>
+        <h3>Cài trên mỗi máy (Windows 10/11)</h3>
         <ol>
-          <li>Bật <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noreferrer">Google Drive API</a> trong cùng dự án Google Cloud đã dùng cho Search Console.</li>
-          <li>Trên máy nhà và máy công ty, cài <a href="https://www.google.com/drive/download/" target="_blank" rel="noreferrer">Google Drive cho máy tính</a>, đăng nhập đúng tài khoản Google đó. Trong ổ Google Drive, tạo thư mục tên <code>{st?.folder ?? "SEO Manager Anh"}</code>, chép ảnh vào (có thể chia thư mục con theo dự án). Ảnh tự đồng bộ lên.</li>
-          <li>Bấm <b>Đăng nhập lại</b> ở thẻ Google Search Console và tích quyền <b>Xem tệp Google Drive</b>.</li>
+          <li>Mở trang này trên máy cần cài, đặt tên máy, bấm <b>Tải phần mềm cho máy này</b>. Mỗi file chỉ dùng cho một máy.</li>
+          <li>Mở file <code>SeoManagerAnh.cmd</code> vừa tải. Nếu Windows hiện cảnh báo xanh, bấm <b>More info</b> → <b>Run anyway</b>.</li>
+          <li>Chọn thư mục ảnh. Nên chia thư mục con theo dự án và đặt tên file mô tả ảnh (vd: <code>Vinhomes Ocean Park/phối cảnh tổng thể.jpg</code>), vì app tìm ảnh theo tên.</li>
         </ol>
-        <p className="muted small">App chỉ đọc ảnh trong thư mục đó khi cần, ảnh được chọn mới được đưa lên Media của web.</p>
+        <p className="muted small">Không cần quyền quản trị. Phần mềm tự chạy khi bật máy, tự cập nhật, chỉ đọc ảnh trong thư mục đã chọn. Máy tắt thì vẫn xem được ảnh đã có trong Media web, chỉ không lấy được ảnh gốc mới.</p>
       </div>
     </div>
   );

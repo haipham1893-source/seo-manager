@@ -2,14 +2,17 @@ import type { Logger } from "pino";
 import type { FacebookService } from "../facebook/service.js";
 import type { WordPressService } from "../wordpress/service.js";
 import type { DriveImages } from "./drive.js";
+import type { LocalAgents } from "../agent/service.js";
 
 /**
  * Image library with several sources (W21). Add a source (e.g. Zalo) by implementing ImageSource
  * and listing it in SOURCE_ORDER; nothing else changes.
  */
-export type SourceId = "wp" | "drive" | "fanpage" | "openverse";
-export const SOURCE_ORDER: SourceId[] = ["wp", "drive", "fanpage", "openverse"];
-export const SOURCE_LABEL: Record<SourceId, string> = { wp: "Media web", drive: "Google Drive", fanpage: "Fanpage", openverse: "Ảnh bản quyền mở" };
+export type SourceId = "wp" | "local" | "drive" | "fanpage" | "openverse";
+/** Order used when images are picked automatically. Drive (W22) stays searchable but is no longer used (C19). */
+export const SOURCE_ORDER: SourceId[] = ["wp", "local", "fanpage", "openverse"];
+export const SOURCE_IDS: SourceId[] = ["wp", "local", "drive", "fanpage", "openverse"];
+export const SOURCE_LABEL: Record<SourceId, string> = { wp: "Media web", local: "Máy tính", drive: "Google Drive", fanpage: "Fanpage", openverse: "Ảnh bản quyền mở" };
 
 export interface LibImage {
   source: SourceId;
@@ -74,16 +77,26 @@ class DriveSource implements ImageSource {
   }
 }
 
+/** Images on the boss's computers (W23): thumbnails here, original pushed by the agent when picked. */
+class LocalSource implements ImageSource {
+  id = "local" as const;
+  constructor(private readonly agents: LocalAgents) {}
+  async search(_websiteId: string, q: string) {
+    return this.agents.search(q).map((h) => ({ source: this.id, wpId: null, url: `local:${h.id}`, thumb: `/api/local/thumb/${h.id}`, title: h.title, credit: null }));
+  }
+}
+
 export class ImageLibrary {
   private readonly sources: Record<SourceId, ImageSource>;
   constructor(
     private readonly wp: WordPressService,
     fb: FacebookService,
     private readonly drive: DriveImages,
+    private readonly agents: LocalAgents,
     private readonly logger: Logger,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {
-    this.sources = { wp: new WpSource(wp), drive: new DriveSource(drive), fanpage: new FanpageSource(fb), openverse: new OpenverseSource(fetchImpl) };
+    this.sources = { wp: new WpSource(wp), local: new LocalSource(agents), drive: new DriveSource(drive), fanpage: new FanpageSource(fb), openverse: new OpenverseSource(fetchImpl) };
   }
 
   async search(websiteId: string, q: string, source: SourceId): Promise<LibImage[]> {
@@ -132,7 +145,9 @@ export class ImageLibrary {
     if (im.wpId) return { ...im, wpId: im.wpId };
     let mime: string;
     let data: Buffer;
-    if (im.url.startsWith("drive:")) {
+    if (im.url.startsWith("local:")) {
+      ({ mime, data } = await this.agents.requestOriginal(im.url.slice(6)));
+    } else if (im.url.startsWith("drive:")) {
       ({ mime, data } = await this.drive.download(im.url.slice(6)));
     } else {
       if (!/^https:\/\//.test(im.url)) throw new Error("only https images");

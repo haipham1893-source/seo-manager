@@ -7,7 +7,28 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Runs the real image agent (agent.ps1, Windows PowerShell 5.1) against a real server (W23).
+  # Deploy waits for it: installed agents update themselves to the served script.
+  agent-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @seo/core build
+      - name: Agent on Windows
+        working-directory: apps/backend
+        run: pnpm exec vitest run test/agent-windows.test.ts test/agent.test.ts
+
   build:
+    needs: agent-windows
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -32,6 +53,7 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3999/api/health && break; sleep 1; done; echo
           curl -fsS http://127.0.0.1:3999/ | grep -q '<div id="root">'
           curl -fsS http://127.0.0.1:3999/privacy.html | grep -q 'quyền riêng tư'
+          curl -fsS http://127.0.0.1:3999/agent.ps1 | grep -q 'SeoManagerAgent'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3999/api/websites)" = 401
           docker logs smoke 2>&1 | grep -q "SETUP CODE"
           docker exec smoke sh -c 'test "$(stat -c %a /data/secrets.json)" = 600'

@@ -262,6 +262,35 @@ CREATE INDEX fb_posts_article ON fb_posts(article_id);
 ALTER TABLE articles ADD COLUMN fb_text TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    id: 8,
+    name: "local_agents",
+    sql: `
+-- Image agent on the boss's computers (W23, D16). Token stored as SHA-256 only.
+CREATE TABLE agents (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  token_hash  TEXT NOT NULL UNIQUE,
+  folder      TEXT NOT NULL DEFAULT '',
+  computer    TEXT NOT NULL DEFAULT '',
+  last_seen   TEXT,
+  created_at  TEXT NOT NULL,
+  revoked     INTEGER NOT NULL DEFAULT 0
+);
+-- One row per image file in the agent's folder; thumbnail file at <thumbDir>/<id>.jpg.
+CREATE TABLE local_images (
+  id         TEXT PRIMARY KEY,
+  agent_id   TEXT NOT NULL REFERENCES agents(id),
+  path       TEXT NOT NULL,
+  search     TEXT NOT NULL,
+  size       INTEGER NOT NULL,
+  mtime      TEXT NOT NULL,
+  has_thumb  INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  UNIQUE (agent_id, path)
+);
+`,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;

@@ -27,3 +27,4 @@
 | T16 | Fanpage Facebook (W20) | W20 | test facebook; chạy thử giao diện |
 | T17 | Thư viện ảnh nhiều nguồn (W21) | W21 | test images |
 | T18 | Ảnh Google Drive + caption Fanpage cho bài cũ (W22) | W22 | test drive, facebook |
+| T19 | Phần mềm lấy ảnh trên máy tính (W23) | W23 | test agent; CI Windows |

@@ -33,8 +33,8 @@ export async function makeApp(opts: { dir?: string; now?: () => number; publicDi
   const store = new MemorySecretStore();
   const vault = new Vault(opened.db, store, true);
   await vault.init();
-  const { app, auth, wp, writer } = buildApp({
-    config: { ...TEST_CONFIG, publicDir: opts.publicDir ?? "" },
+  const { app, auth, wp, writer, agents } = buildApp({
+    config: { ...TEST_CONFIG, publicDir: opts.publicDir ?? "", thumbDir: path.join(dir, "thumbs") },
     opened,
     device,
     vault,
@@ -44,7 +44,7 @@ export async function makeApp(opts: { dir?: string; now?: () => number; publicDi
     ssl: opts.ssl,
     claude: opts.claude,
   });
-  return { app, auth, wp, writer, opened, device, vault, store, dir };
+  return { app, auth, wp, writer, agents, opened, device, vault, store, dir };
 }
 
 export const ADMIN = { username: "sep", password: "mat-khau-dai-du-10" };

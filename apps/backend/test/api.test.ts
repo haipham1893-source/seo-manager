@@ -24,7 +24,7 @@ describe("HTTP API", () => {
 
   it("health is public, unknown API paths are 404", async () => {
     const { app, cookie } = await makeLoggedInApp();
-    expect((await app.inject({ method: "GET", url: "/api/health" })).json()).toMatchObject({ ok: true, version: "9.9.9-test", schemaVersion: 7 });
+    expect((await app.inject({ method: "GET", url: "/api/health" })).json()).toMatchObject({ ok: true, version: "9.9.9-test", schemaVersion: 8 });
     expect((await app.inject({ method: "GET", url: "/api/nope", headers: { cookie } })).statusCode).toBe(404);
   });
 

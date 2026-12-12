@@ -16,6 +16,7 @@ const MESSAGES: Record<string, string> = {
   unauthorized: "Phiên đăng nhập đã hết, hãy đăng nhập lại.",
   image_import: "Không tải được ảnh này về (nguồn chặn hoặc không phải ảnh). Chọn ảnh khác.",
   bad_image: "Chỉ nhận ảnh jpg, png, webp, gif và tối đa 8 MB.",
+  agent_offline: "Máy tính có ảnh này đang tắt hoặc mất mạng, nên không lấy được ảnh gốc. Bật máy lên rồi chọn lại.",
 };
 
 
@@ -60,7 +61,7 @@ export interface GscSite {
 }
 export interface KeywordRow { id: string; keyword: string; position: number | null; positionDate: string | null; change7d: number | null; clicks28d: number; impressions28d: number; history: { date: string; position: number }[] }
 export interface ArticleImage { wpId: number; url: string; thumb: string; alt: string; credit?: string | null }
-export interface LibImage { source: "wp" | "drive" | "fanpage" | "openverse"; wpId: number | null; url: string; thumb: string; title: string; credit: string | null }
+export interface LibImage { source: "wp" | "local" | "drive" | "fanpage" | "openverse"; wpId: number | null; url: string; thumb: string; title: string; credit: string | null }
 export interface WpMedia { id: number; url: string; thumb: string; alt: string; title: string }
 export interface FbPostResult { pageId: string; pageName: string; postId: string | null; error: string | null }
 export interface FbPage { pageId: string; name: string; picture: string | null; websiteId: string | null; autoPost: boolean; canPost: boolean }
@@ -83,3 +84,5 @@ export interface Overview {
 }
 export interface SystemInfo { version: string; schemaVersion: number; changeLog: { total: number } }
 export interface AuthState { setUp: boolean; user: { username: string } | null }
+
+export interface LocalAgent { id: string; name: string; computer: string; folder: string; lastSeen: string | null; createdAt: string; images: number; thumbs: number; online: boolean }

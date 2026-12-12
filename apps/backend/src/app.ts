@@ -23,11 +23,13 @@ import { BadImageError, CLAUDE_MESSAGES, WriterService } from "./writer/service.
 import { OverviewService } from "./reports/overview.js";
 import { FB_MESSAGES, FacebookService } from "./facebook/service.js";
 import { FbError } from "./facebook/graph.js";
-import { ImageLibrary, SOURCE_ORDER, type SourceId } from "./images/library.js";
+import { ImageLibrary, SOURCE_IDS, type SourceId } from "./images/library.js";
 import { DriveImages } from "./images/drive.js";
+import { AgentOfflineError, LocalAgents, type AgentRow } from "./agent/service.js";
+import { agentInstaller, scriptSha } from "./agent/installer.js";
 
 export interface AppDeps {
-  config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf" | "fbGraphVersion" | "driveFolderName">;
+  config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf" | "fbGraphVersion" | "driveFolderName" | "thumbDir">;
   opened: OpenedDb;
   device: DeviceInfo;
   vault: Vault;
@@ -58,12 +60,17 @@ const keywordsBody = z.object({ keywords: z.array(z.string().trim().min(1).max(2
 const claudeTokenBody = z.object({ token: z.string().trim().min(20).max(2000) });
 const articleBody = z.object({ keyword: z.string().trim().min(2).max(200), notes: z.string().max(2000).optional() });
 const articleImage = z.object({ wpId: z.number().int().positive(), url: z.string().url().max(2000), thumb: z.string().max(2000), alt: z.string().max(300), credit: z.string().max(300).nullable().optional() });
-const importBody = z.object({ source: z.enum(["wp", "drive", "fanpage", "openverse"]), url: z.string().max(2000).refine((u) => /^(https:\/\/|drive:)/.test(u)), thumb: z.string().max(2000), title: z.string().max(300).default(""), credit: z.string().max(300).nullable(), alt: z.string().max(300) });
+const importBody = z.object({ source: z.enum(["wp", "local", "drive", "fanpage", "openverse"]), url: z.string().max(2000).refine((u) => /^(https:\/\/|drive:|local:)/.test(u)), thumb: z.string().max(2000), title: z.string().max(300).default(""), credit: z.string().max(300).nullable(), alt: z.string().max(300) });
 const articlePatch = z.object({ title: z.string().max(300).optional(), slug: z.string().max(200).optional(), metaDesc: z.string().max(500).optional(), html: z.string().max(400_000).optional(), images: z.array(articleImage).max(10).optional(), fbText: z.string().max(2000).optional() });
 const fbConnectBody = z.object({ appId: z.string().trim().min(5).max(30), appSecret: z.string().trim().min(10).max(100), userToken: z.string().trim().min(20).max(1000) });
 const fbPageBody = z.object({ websiteId: z.string().nullable().optional(), autoPost: z.boolean().optional() });
 const uploadBody = z.object({ filename: z.string().min(1).max(200), mime: z.string().max(50), dataBase64: z.string().min(10), alt: z.string().max(300).default("") });
 const publishBody = z.object({ status: z.enum(["draft", "publish"]) });
+const agentNameBody = z.object({ name: z.string().trim().min(1).max(60) });
+const agentHelloBody = z.object({ folder: z.string().max(500), computer: z.string().max(100).default(""), scriptSha: z.string().max(100).optional() });
+const agentSyncBody = z.object({ files: z.array(z.object({ path: z.string().min(1).max(500), size: z.number().int().nonnegative(), mtime: z.string().max(40) })).max(50_000) });
+const agentThumbsBody = z.object({ items: z.array(z.object({ path: z.string().min(1).max(500), dataBase64: z.string().min(10).max(400_000) })).max(50) });
+const agentResultBody = z.union([z.object({ mime: z.string().max(50), dataBase64: z.string().min(10) }), z.object({ error: z.string().max(500) })]);
 const passwordBody = z.object({ oldPassword: z.string().min(1).max(500), newPassword: z.string().min(1).max(500) });
 
 export const SESSION_COOKIE = "seo_session";
@@ -104,6 +111,7 @@ const WP_MESSAGES: Record<WpError["code"], string> = {
 declare module "fastify" {
   interface FastifyRequest {
     user: { userId: string; username: string } | null;
+    agent: AgentRow | null;
   }
 }
 
@@ -126,18 +134,27 @@ export function buildApp(deps: AppDeps) {
 
   const fb = new FacebookService(deps.opened.sqlite, sites, deps.vault, deps.logger, { version: deps.config.fbGraphVersion, fetchImpl: deps.fetchImpl, now: deps.now });
   const drive = new DriveImages(() => gsc.googleAccessToken(), deps.config.driveFolderName, deps.logger, deps.fetchImpl);
-  const images = new ImageLibrary(wp, fb, drive, deps.logger, deps.fetchImpl);
+  const agents = new LocalAgents(deps.opened.sqlite, deps.config.thumbDir, deps.logger, deps.now);
+  const images = new ImageLibrary(wp, fb, drive, agents, deps.logger, deps.fetchImpl);
   const writerSvc = new WriterService(deps.opened.sqlite, sites, deps.vault, wp, deps.claude ?? new CliClaudeRunner(), deps.logger, { now: deps.now, fb, images });
 
   const overview = new OverviewService(deps.opened.sqlite, sites, wp, deps.now);
 
   void app.register(cookie);
   app.decorateRequest("user", null);
+  app.decorateRequest("agent", null);
 
   app.addHook("onRequest", async (req: FastifyRequest, reply) => {
     if (!req.url.startsWith("/api/")) return;
     req.user = auth.verify(req.cookies[SESSION_COOKIE]);
     const pathOnly = req.url.split("?")[0]!;
+    // The image agent on the boss's computers authenticates with its own token (W23, D16).
+    if (pathOnly.startsWith("/api/agent/")) {
+      const h = req.headers["x-agent-token"];
+      req.agent = agents.auth(typeof h === "string" ? h : undefined);
+      if (!req.agent) return reply.code(401).send({ error: "unauthorized" });
+      return;
+    }
     if (!req.user && !PUBLIC_API.has(pathOnly)) return reply.code(401).send({ error: "unauthorized" });
   });
 
@@ -147,6 +164,7 @@ export function buildApp(deps: AppDeps) {
     if (err instanceof GscError) return reply.code(422).send({ error: `gsc_${err.code}`, message: GSC_MESSAGES[err.code] });
     if (err instanceof ClaudeError) return reply.code(422).send({ error: `claude_${err.code}`, message: CLAUDE_MESSAGES[err.code] });
     if (err instanceof FbError) return reply.code(422).send({ error: `fb_${err.code}`, message: FB_MESSAGES[err.code] });
+    if (err instanceof AgentOfflineError) return reply.code(422).send({ error: "agent_offline" });
     if (err instanceof BadImageError) return reply.code(400).send({ error: "bad_image" });
     if (err instanceof WpError) return reply.code(422).send({ error: `wp_${err.code}`, message: WP_MESSAGES[err.code] });
     if (err instanceof NotFoundError) return reply.code(404).send({ error: "not_found", message: err.message });
@@ -313,7 +331,7 @@ export function buildApp(deps: AppDeps) {
   // Image library, several sources (W21)
   app.get<{ Params: { id: string }; Querystring: { q?: string; source?: string } }>("/api/websites/:id/images", async (req) => {
     if (!sites.get(req.params.id)) throw new NotFoundError("website not found");
-    const source = (SOURCE_ORDER as string[]).includes(String(req.query.source)) ? (req.query.source as SourceId) : "wp";
+    const source = (SOURCE_IDS as string[]).includes(String(req.query.source)) ? (req.query.source as SourceId) : "wp";
     return images.search(req.params.id, String(req.query.q ?? "").slice(0, 100), source);
   });
   app.post<{ Params: { id: string } }>("/api/websites/:id/images/import", async (req, reply) => {
@@ -322,7 +340,7 @@ export function buildApp(deps: AppDeps) {
       const m = await images.importImage(req.params.id, { source: b.source, wpId: null, url: b.url, thumb: b.thumb, title: b.title, credit: b.credit }, b.alt);
       return { wpId: m.wpId, url: m.url, thumb: m.thumb, alt: b.alt, credit: m.credit };
     } catch (e) {
-      if (e instanceof WpError || e instanceof NotFoundError) throw e;
+      if (e instanceof WpError || e instanceof NotFoundError || e instanceof AgentOfflineError) throw e;
       deps.logger.warn({ err: e instanceof Error ? e.message : String(e) }, "image import failed");
       return reply.code(422).send({ error: "image_import" });
     }
@@ -333,6 +351,49 @@ export function buildApp(deps: AppDeps) {
     if (!t) return reply.code(404).send({ error: "not_found" });
     return reply.header("content-type", t.mime).header("cache-control", "private, max-age=3600").send(t.data);
   });
+  // --- Image agent on the boss's computers (W23)
+  const publicScript = () => (deps.config.publicDir ? path.join(deps.config.publicDir, "agent.ps1") : "");
+  app.get("/api/agents", async () => agents.list());
+  app.post("/api/agents/installer", async (req, reply) => {
+    const { name } = agentNameBody.parse(req.body);
+    const { id, token } = agents.create(name);
+    deps.logger.info({ agentId: id, name }, "image agent created");
+    const server = `${req.protocol}://${req.host}`;
+    return reply
+      .header("content-type", "application/octet-stream")
+      .header("content-disposition", 'attachment; filename="SeoManagerAnh.cmd"')
+      .send(agentInstaller(server, token));
+  });
+  app.delete<{ Params: { aid: string } }>("/api/agents/:aid", async (req, reply) => {
+    agents.revoke(req.params.aid);
+    return reply.code(204).send();
+  });
+  app.get<{ Params: { iid: string } }>("/api/local/thumb/:iid", async (req, reply) => {
+    const f = agents.thumbPath(req.params.iid);
+    if (!fs.existsSync(f)) return reply.code(404).send({ error: "not_found" });
+    return reply.header("content-type", "image/jpeg").header("cache-control", "private, max-age=86400").send(fs.readFileSync(f));
+  });
+  app.post("/api/agent/hello", async (req) => {
+    const b = agentHelloBody.parse(req.body);
+    agents.hello(req.agent!.id, b);
+    return { ok: true, name: req.agent!.name, scriptSha: scriptSha(publicScript()), rescanMinutes: 5 };
+  });
+  app.post("/api/agent/sync", { bodyLimit: 8 * 1024 * 1024 }, async (req) => agents.sync(req.agent!.id, agentSyncBody.parse(req.body).files));
+  app.post("/api/agent/thumbs", { bodyLimit: 8 * 1024 * 1024 }, async (req) => {
+    let saved = 0;
+    for (const it of agentThumbsBody.parse(req.body).items) if (agents.putThumb(req.agent!.id, it.path, Buffer.from(it.dataBase64, "base64"))) saved++;
+    return { saved };
+  });
+  app.get<{ Querystring: { wait?: string } }>("/api/agent/requests", async (req) => {
+    const wait = Math.min(Math.max(Number(req.query.wait ?? 25), 0), 25);
+    return { requests: await agents.poll(req.agent!.id, wait * 1000) };
+  });
+  app.post<{ Params: { rid: string } }>("/api/agent/requests/:rid", { bodyLimit: 12 * 1024 * 1024 }, async (req) => {
+    const b = agentResultBody.parse(req.body);
+    const ok = agents.complete(req.agent!.id, req.params.rid, "error" in b ? { error: b.error } : { mime: b.mime, data: Buffer.from(b.dataBase64, "base64") });
+    return { ok };
+  });
+
   app.delete<AP>("/api/websites/:id/articles/:aid", async (req, reply) => {
     writerSvc.remove(req.params.id, req.params.aid);
     return reply.code(204).send();
@@ -351,5 +412,5 @@ export function buildApp(deps: AppDeps) {
     });
   }
 
-  return { app, auth, wp, gsc, writer: writerSvc };
+  return { app, auth, wp, gsc, writer: writerSvc, agents };
 }
