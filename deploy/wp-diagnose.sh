@@ -20,3 +20,13 @@ for u in $URLS; do
 done
 echo "--- recent connect failures"
 docker logs seo-manager --since 72h 2>&1 | grep -E '"wordpress connect' | tail -10 | sed -E 's/"(password|appPassword)":"[^"]*"/"\1":"***"/g'
+echo "--- app state (counts only, no secret values)"
+docker exec seo-manager node -e "
+const D=require('/app/node_modules/better-sqlite3');const d=new D('/data/app.db',{readonly:true});
+for(const t of ['websites','wp_connections','wp_posts','site_checks','gsc_sites','gsc_daily','gsc_top_queries','keywords','keyword_daily','articles'])
+  try{console.log(t, d.prepare('SELECT count(*) c FROM '+t).get().c)}catch(e){console.log(t,'-')}
+console.log('gsc_sites', JSON.stringify(d.prepare('SELECT property, synced_at FROM gsc_sites').all()));
+console.log('articles', JSON.stringify(d.prepare('SELECT status, error, score FROM articles').all()));
+console.log('secrets', JSON.stringify(d.prepare('SELECT owner_entity, name, length(ciphertext) len FROM secrets').all()));
+" 2>&1
+docker logs seo-manager --since 24h 2>&1 | grep -E '"(article|claude|search console|google sign-in|wordpress)' | tail -8 | cut -c1-400
