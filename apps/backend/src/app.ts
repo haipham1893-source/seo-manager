@@ -24,9 +24,10 @@ import { OverviewService } from "./reports/overview.js";
 import { FB_MESSAGES, FacebookService } from "./facebook/service.js";
 import { FbError } from "./facebook/graph.js";
 import { ImageLibrary, SOURCE_ORDER, type SourceId } from "./images/library.js";
+import { DriveImages } from "./images/drive.js";
 
 export interface AppDeps {
-  config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf" | "fbGraphVersion">;
+  config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf" | "fbGraphVersion" | "driveFolderName">;
   opened: OpenedDb;
   device: DeviceInfo;
   vault: Vault;
@@ -57,7 +58,7 @@ const keywordsBody = z.object({ keywords: z.array(z.string().trim().min(1).max(2
 const claudeTokenBody = z.object({ token: z.string().trim().min(20).max(2000) });
 const articleBody = z.object({ keyword: z.string().trim().min(2).max(200), notes: z.string().max(2000).optional() });
 const articleImage = z.object({ wpId: z.number().int().positive(), url: z.string().url().max(2000), thumb: z.string().max(2000), alt: z.string().max(300), credit: z.string().max(300).nullable().optional() });
-const importBody = z.object({ source: z.enum(["wp", "fanpage", "openverse"]), url: z.string().url().max(2000), thumb: z.string().max(2000), title: z.string().max(300).default(""), credit: z.string().max(300).nullable(), alt: z.string().max(300) });
+const importBody = z.object({ source: z.enum(["wp", "drive", "fanpage", "openverse"]), url: z.string().max(2000).refine((u) => /^(https:\/\/|drive:)/.test(u)), thumb: z.string().max(2000), title: z.string().max(300).default(""), credit: z.string().max(300).nullable(), alt: z.string().max(300) });
 const articlePatch = z.object({ title: z.string().max(300).optional(), slug: z.string().max(200).optional(), metaDesc: z.string().max(500).optional(), html: z.string().max(400_000).optional(), images: z.array(articleImage).max(10).optional(), fbText: z.string().max(2000).optional() });
 const fbConnectBody = z.object({ appId: z.string().trim().min(5).max(30), appSecret: z.string().trim().min(10).max(100), userToken: z.string().trim().min(20).max(1000) });
 const fbPageBody = z.object({ websiteId: z.string().nullable().optional(), autoPost: z.boolean().optional() });
@@ -124,7 +125,8 @@ export function buildApp(deps: AppDeps) {
   const gsc = new GscService(deps.opened.sqlite, sites, deps.vault, deps.logger, { fetchImpl: deps.fetchImpl, now: deps.now });
 
   const fb = new FacebookService(deps.opened.sqlite, sites, deps.vault, deps.logger, { version: deps.config.fbGraphVersion, fetchImpl: deps.fetchImpl, now: deps.now });
-  const images = new ImageLibrary(wp, fb, deps.logger, deps.fetchImpl);
+  const drive = new DriveImages(() => gsc.googleAccessToken(), deps.config.driveFolderName, deps.logger, deps.fetchImpl);
+  const images = new ImageLibrary(wp, fb, drive, deps.logger, deps.fetchImpl);
   const writerSvc = new WriterService(deps.opened.sqlite, sites, deps.vault, wp, deps.claude ?? new CliClaudeRunner(), deps.logger, { now: deps.now, fb, images });
 
   const overview = new OverviewService(deps.opened.sqlite, sites, wp, deps.now);
@@ -279,6 +281,7 @@ export function buildApp(deps: AppDeps) {
     fb.disconnect();
     return reply.code(204).send();
   });
+  app.post<{ Params: { id: string; aid: string } }>("/api/websites/:id/articles/:aid/fb-text", async (req) => writerSvc.writeFbText(req.params.id, req.params.aid));
   app.post<{ Params: { id: string; aid: string } }>("/api/websites/:id/articles/:aid/facebook", async (req) => writerSvc.shareOnFacebook(req.params.id, req.params.aid));
 
   // --- Report (W18)
@@ -323,6 +326,12 @@ export function buildApp(deps: AppDeps) {
       deps.logger.warn({ err: e instanceof Error ? e.message : String(e) }, "image import failed");
       return reply.code(422).send({ error: "image_import" });
     }
+  });
+  app.get("/api/drive/status", async () => ({ ready: gsc.driveReady(), folder: deps.config.driveFolderName, files: gsc.driveReady() ? (await drive.files().catch(() => [])).length : 0 }));
+  app.get<{ Params: { fid: string } }>("/api/drive/thumb/:fid", async (req, reply) => {
+    const t = await drive.thumbnail(req.params.fid).catch(() => null);
+    if (!t) return reply.code(404).send({ error: "not_found" });
+    return reply.header("content-type", t.mime).header("cache-control", "private, max-age=3600").send(t.data);
   });
   app.delete<AP>("/api/websites/:id/articles/:aid", async (req, reply) => {
     writerSvc.remove(req.params.id, req.params.aid);

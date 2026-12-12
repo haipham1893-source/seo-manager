@@ -1,14 +1,15 @@
 import type { Logger } from "pino";
 import type { FacebookService } from "../facebook/service.js";
 import type { WordPressService } from "../wordpress/service.js";
+import type { DriveImages } from "./drive.js";
 
 /**
  * Image library with several sources (W21). Add a source (e.g. Zalo) by implementing ImageSource
  * and listing it in SOURCE_ORDER; nothing else changes.
  */
-export type SourceId = "wp" | "fanpage" | "openverse";
-export const SOURCE_ORDER: SourceId[] = ["wp", "fanpage", "openverse"];
-export const SOURCE_LABEL: Record<SourceId, string> = { wp: "Media web", fanpage: "Fanpage", openverse: "Ảnh bản quyền mở" };
+export type SourceId = "wp" | "drive" | "fanpage" | "openverse";
+export const SOURCE_ORDER: SourceId[] = ["wp", "drive", "fanpage", "openverse"];
+export const SOURCE_LABEL: Record<SourceId, string> = { wp: "Media web", drive: "Google Drive", fanpage: "Fanpage", openverse: "Ảnh bản quyền mở" };
 
 export interface LibImage {
   source: SourceId;
@@ -65,15 +66,24 @@ class OpenverseSource implements ImageSource {
   }
 }
 
+class DriveSource implements ImageSource {
+  id = "drive" as const;
+  constructor(private readonly drive: DriveImages) {}
+  search(_websiteId: string, q: string) {
+    return this.drive.search(q);
+  }
+}
+
 export class ImageLibrary {
   private readonly sources: Record<SourceId, ImageSource>;
   constructor(
     private readonly wp: WordPressService,
     fb: FacebookService,
+    private readonly drive: DriveImages,
     private readonly logger: Logger,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {
-    this.sources = { wp: new WpSource(wp), fanpage: new FanpageSource(fb), openverse: new OpenverseSource(fetchImpl) };
+    this.sources = { wp: new WpSource(wp), drive: new DriveSource(drive), fanpage: new FanpageSource(fb), openverse: new OpenverseSource(fetchImpl) };
   }
 
   async search(websiteId: string, q: string, source: SourceId): Promise<LibImage[]> {
@@ -120,12 +130,18 @@ export class ImageLibrary {
   /** Downloads an outside image and uploads it to the site's Media library. */
   async importImage(websiteId: string, im: LibImage, alt: string): Promise<LibImage & { wpId: number }> {
     if (im.wpId) return { ...im, wpId: im.wpId };
-    if (!/^https:\/\//.test(im.url)) throw new Error("only https images");
-    const r = await this.fetchImpl(im.url, { headers: { "user-agent": "SEO-Manager/1.0" }, signal: AbortSignal.timeout(60_000) });
-    if (!r.ok) throw new Error(`image download answered ${r.status}`);
-    const mime = (r.headers.get("content-type") ?? "").split(";")[0]!.trim();
+    let mime: string;
+    let data: Buffer;
+    if (im.url.startsWith("drive:")) {
+      ({ mime, data } = await this.drive.download(im.url.slice(6)));
+    } else {
+      if (!/^https:\/\//.test(im.url)) throw new Error("only https images");
+      const r = await this.fetchImpl(im.url, { headers: { "user-agent": "SEO-Manager/1.0" }, signal: AbortSignal.timeout(60_000) });
+      if (!r.ok) throw new Error(`image download answered ${r.status}`);
+      mime = (r.headers.get("content-type") ?? "").split(";")[0]!.trim();
+      data = Buffer.from(await r.arrayBuffer());
+    }
     if (!/^image\/(jpeg|png|webp|gif)$/.test(mime)) throw new Error(`not an image (${mime})`);
-    const data = Buffer.from(await r.arrayBuffer());
     if (data.length > 8 * 1024 * 1024) throw new Error("image larger than 8 MB");
     const ext = mime.split("/")[1]!.replace("jpeg", "jpg");
     const name = `${alt || im.title || "anh"}`.slice(0, 60) + "." + ext;

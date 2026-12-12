@@ -17,7 +17,9 @@ export interface OAuthCreds {
   refresh_token: string;
 }
 
-export const OAUTH_SCOPES = "openid email https://www.googleapis.com/auth/webmasters.readonly";
+export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+/** Search Console (read) + Drive (read, for the image folder W22). */
+export const OAUTH_SCOPES = `openid email https://www.googleapis.com/auth/webmasters.readonly ${DRIVE_SCOPE}`;
 const TOKEN_URI = "https://oauth2.googleapis.com/token";
 
 export function oauthAuthUrl(clientId: string, redirectUri: string, state: string): string {
@@ -38,7 +40,7 @@ export function oauthAuthUrl(clientId: string, redirectUri: string, state: strin
 export async function oauthExchange(
   p: { clientId: string; clientSecret: string; code: string; redirectUri: string },
   fetchImpl: typeof fetch = fetch,
-): Promise<{ refreshToken: string; email: string | null }> {
+): Promise<{ refreshToken: string; email: string | null; scope: string }> {
   let r: Response;
   try {
     r = await fetchImpl(TOKEN_URI, {
@@ -50,7 +52,7 @@ export async function oauthExchange(
   } catch (e) {
     throw new GscError("unreachable", e instanceof Error ? e.message : String(e));
   }
-  const j = (await r.json().catch(() => ({}))) as { refresh_token?: string; id_token?: string; error?: string };
+  const j = (await r.json().catch(() => ({}))) as { refresh_token?: string; id_token?: string; error?: string; scope?: string };
   if (!r.ok) throw new GscError(j.error === "invalid_client" ? "bad_client" : "auth", `token exchange failed: ${j.error ?? r.status}`);
   if (!j.refresh_token) throw new GscError("auth", "Google returned no refresh token");
   let email: string | null = null;
@@ -59,7 +61,7 @@ export async function oauthExchange(
   } catch {
     email = null;
   }
-  return { refreshToken: j.refresh_token, email };
+  return { refreshToken: j.refresh_token, email, scope: j.scope ?? "" };
 }
 
 export class GscError extends Error {
@@ -99,6 +101,11 @@ export class GscClient {
 
   constructor(private readonly cred: ServiceAccount | OAuthCreds, fetchImpl?: typeof fetch, private readonly now: () => number = Date.now) {
     this.f = fetchImpl ?? fetch;
+  }
+
+  /** Access token for other Google APIs with the same sign-in (Drive). */
+  getAccessToken(): Promise<string> {
+    return this.accessToken();
   }
 
   private async accessToken(): Promise<string> {

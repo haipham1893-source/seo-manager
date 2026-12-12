@@ -10,6 +10,7 @@ export function Settings({ sys, onLoggedOut }: { sys: SystemInfo | null; onLogge
       <ClaudeCard />
       <GscCard />
       <FacebookCard />
+      <DriveCard />
       <div className="grid2">
         <PasswordCard onLoggedOut={onLoggedOut} />
         <div className="card stack">
@@ -163,6 +164,33 @@ function GscCard() {
           <li>Dán vào ô bên cạnh, bấm Lưu, rồi bấm <b>Đăng nhập Google</b>.</li>
         </ol>
         <p className="muted small">Chỉ xin quyền đọc Search Console. Mã truy cập được mã hóa trên máy chủ.</p>
+      </div>
+    </div>
+  );
+}
+
+function DriveCard() {
+  const [st, setSt] = useState<{ ready: boolean; folder: string; files: number } | null>(null);
+  useEffect(() => void api<{ ready: boolean; folder: string; files: number }>("/drive/status").then(setSt).catch(() => undefined), []);
+  return (
+    <div className="card grid2">
+      <div className="stack">
+        <h2>Ảnh từ máy tính (qua Google Drive)</h2>
+        {!st ? <p className="muted">Đang tải…</p> : st.ready ? (
+          <p><span className="badge ok">Đã kết nối</span> Thư mục <code>{st.folder}</code>: {st.files} ảnh. Claude viết bài sẽ tự tìm ảnh ở đây (sau Media web).</p>
+        ) : (
+          <p className="note">Chưa cho phép đọc Google Drive. Làm bước 1–2 bên cạnh rồi bấm <b>Đăng nhập lại</b> ở thẻ Google Search Console phía trên, tích quyền xem Google Drive.</p>
+        )}
+        <p className="small muted" style={{ margin: 0 }}>Ảnh được tìm theo tên thư mục con và tên file, nên đặt thư mục con theo tên dự án (vd: “Vinhomes Tâm Xá”).</p>
+      </div>
+      <div className="help">
+        <h3>Thiết lập một lần</h3>
+        <ol>
+          <li>Bật <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noreferrer">Google Drive API</a> trong cùng dự án Google Cloud đã dùng cho Search Console.</li>
+          <li>Trên máy nhà và máy công ty, cài <a href="https://www.google.com/drive/download/" target="_blank" rel="noreferrer">Google Drive cho máy tính</a>, đăng nhập đúng tài khoản Google đó. Trong ổ Google Drive, tạo thư mục tên <code>{st?.folder ?? "SEO Manager Anh"}</code>, chép ảnh vào (có thể chia thư mục con theo dự án). Ảnh tự đồng bộ lên.</li>
+          <li>Bấm <b>Đăng nhập lại</b> ở thẻ Google Search Console và tích quyền <b>Xem tệp Google Drive</b>.</li>
+        </ol>
+        <p className="muted small">App chỉ đọc ảnh trong thư mục đó khi cần, ảnh được chọn mới được đưa lên Media của web.</p>
       </div>
     </div>
   );

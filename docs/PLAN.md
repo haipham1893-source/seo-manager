@@ -26,3 +26,4 @@
 | T15 | Ảnh cho bài Claude (W19) | W19 | test images; chạy thử giao diện |
 | T16 | Fanpage Facebook (W20) | W20 | test facebook; chạy thử giao diện |
 | T17 | Thư viện ảnh nhiều nguồn (W21) | W21 | test images |
+| T18 | Ảnh Google Drive + caption Fanpage cho bài cũ (W22) | W22 | test drive, facebook |

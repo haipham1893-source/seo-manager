@@ -120,9 +120,15 @@ export function FacebookPanel({ a, siteId, onChange }: { a: Article; siteId: str
     }
   };
   const live = a.status === "published" && a.wpStatus === "publish";
+  const [writing, setWriting] = useState(false);
+  const writeCaption = async () => {
+    setWriting(true); setErr(null);
+    try { onChange(await api<Article>(`${base}/fb-text`, { method: "POST" })); } catch (e) { setErr(errText(e)); } finally { setWriting(false); }
+  };
   return (
     <div className="card stack">
       <h3 style={{ margin: 0 }}>Đăng Fanpage</h3>
+      <button className="btn small" onClick={() => void writeCaption()} disabled={writing}>{writing ? "Claude đang viết…" : text ? "Claude viết lại caption" : "Claude viết caption"}</button>
       <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => void saveText()} placeholder="Đoạn đăng Facebook (link bài tự gắn kèm)" />
       {a.fbPosts.map((p, i) => (
         <div key={i} className="small">

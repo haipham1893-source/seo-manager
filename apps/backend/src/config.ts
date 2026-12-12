@@ -36,6 +36,8 @@ export interface AppConfig {
   siteJobEveryHours: number;
   /** Meta Graph API version for Facebook Pages (W20). */
   fbGraphVersion: string;
+  /** Google Drive folder the boss syncs images into from his computers (W22). */
+  driveFolderName: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -61,5 +63,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     backupEveryHours: Number(env.SEO_BACKUP_EVERY_HOURS ?? 24),
     siteJobEveryHours: Number(env.SEO_SITE_JOB_EVERY_HOURS ?? 6),
     fbGraphVersion: env.SEO_FB_GRAPH_VERSION ?? "v25.0",
+    driveFolderName: env.SEO_DRIVE_FOLDER ?? "SEO Manager Anh",
   };
 }

@@ -4,7 +4,7 @@ import type { Logger } from "pino";
 import { ConflictError, NotFoundError, type WebsitesRepo } from "../repos/websites.js";
 import type { Vault } from "../security/vault.js";
 import { randomToken } from "@seo/core";
-import { GscClient, GscError, matchProperty, oauthAuthUrl, oauthExchange, parseServiceAccount } from "./google.js";
+import { DRIVE_SCOPE, GscClient, GscError, matchProperty, oauthAuthUrl, oauthExchange, parseServiceAccount } from "./google.js";
 
 const SECRET = ["app", "gsc", "service_account"] as const;
 const OAUTH_CLIENT = ["app", "gsc", "oauth_client"] as const; // {client_id, client_secret}
@@ -48,9 +48,9 @@ export class GscService {
     const raw = this.vault.getSecret(...OAUTH_CLIENT);
     return raw ? (JSON.parse(raw) as { client_id: string; client_secret: string }) : null;
   }
-  private oauthToken(): { refresh_token: string; email: string | null } | null {
+  private oauthToken(): { refresh_token: string; email: string | null; scope?: string } | null {
     const raw = this.vault.getSecret(...OAUTH_TOKEN);
-    return raw ? (JSON.parse(raw) as { refresh_token: string; email: string | null }) : null;
+    return raw ? (JSON.parse(raw) as { refresh_token: string; email: string | null; scope?: string }) : null;
   }
 
   /** Google sign-in (D14) wins over the service account when both exist. */
@@ -90,9 +90,23 @@ export class GscService {
     const oc = this.oauthClientCreds();
     if (!oc) throw new GscError("bad_client", "OAuth client not set");
     const r = await oauthExchange({ clientId: oc.client_id, clientSecret: oc.client_secret, code, redirectUri: p.redirectUri }, this.deps.fetchImpl);
-    this.vault.putSecret(...OAUTH_TOKEN, JSON.stringify({ refresh_token: r.refreshToken, email: r.email }));
+    this.vault.putSecret(...OAUTH_TOKEN, JSON.stringify({ refresh_token: r.refreshToken, email: r.email, scope: r.scope }));
+    this.driveClient = null;
     this.logger.info({ email: r.email }, "search console google sign-in saved");
     return { email: r.email };
+  }
+
+  /** Google sign-in that also granted Drive read access (W22). */
+  driveReady(): boolean {
+    return !!this.oauthClientCreds() && !!this.oauthToken()?.scope?.includes(DRIVE_SCOPE);
+  }
+
+  private driveClient: GscClient | null = null;
+  /** Access token for Drive; null when the sign-in did not grant Drive. */
+  async googleAccessToken(): Promise<string | null> {
+    if (!this.driveReady()) return null;
+    if (!this.driveClient) this.driveClient = this.client();
+    return this.driveClient!.getAccessToken();
   }
 
   removeOAuth() {
@@ -118,7 +132,7 @@ export class GscService {
     const ot = this.oauthToken();
     const raw = this.vault.getSecret(...SECRET);
     const mode = oc && ot ? ("oauth" as const) : raw ? ("service_account" as const) : null;
-    const base = { oauthClientSet: !!oc, oauthClientId: oc?.client_id ?? null };
+    const base = { oauthClientSet: !!oc, oauthClientId: oc?.client_id ?? null, driveReady: this.driveReady() };
     if (!mode) return { ...base, configured: false as const, mode, clientEmail: null, properties: [] as string[], sites: [] as { websiteId: string; name: string; property: string | null }[], error: null as string | null };
     const clientEmail = mode === "oauth" ? ot!.email : parseServiceAccount(raw!).client_email;
     let props: string[] = [];

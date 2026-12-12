@@ -22,6 +22,7 @@ export const TEST_CONFIG = {
   loginWindowMinutes: 15,
   fastKdf: true,
   fbGraphVersion: "v25.0",
+  driveFolderName: "SEO Manager Anh",
 };
 
 export async function makeApp(opts: { dir?: string; now?: () => number; publicDir?: string; fetchImpl?: typeof fetch; ssl?: (h: string) => Promise<number | null>; claude?: import("../src/claude/runner.js").ClaudeRunner } = {}) {

@@ -95,3 +95,19 @@ describe("Facebook Pages (W20)", () => {
     expect(none.json().error).toBe("fb_not_configured");
   });
 });
+
+describe("Fanpage caption for older articles", () => {
+  it("Claude writes the caption on demand", async () => {
+    const runner: ClaudeRunner = { async run(i) { return i.prompt.includes("OK") ? "OK" : i.system.startsWith("Bạn viết bài đăng Fanpage") ? '"🏡 Caption mới https://x.y #nhadat"' : JSON.stringify({ ...ARTICLE, facebookPost: "" }); } };
+    const fk = fake();
+    const { app, cookie, writer } = await makeLoggedInApp({ fetchImpl: fk.f, claude: runner });
+    const h = { cookie };
+    const site = (await app.inject({ method: "POST", url: "/api/websites", headers: h, payload: { name: "Nhà đất", url: "https://nhadat.vn" } })).json();
+    await app.inject({ method: "PUT", url: "/api/claude/token", headers: h, payload: { token: TOKEN } });
+    const r = (await app.inject({ method: "POST", url: `/api/websites/${site.id}/articles`, headers: h, payload: { keyword: "nhà" } })).json();
+    await writer.idle();
+    expect((await app.inject({ method: "GET", url: `/api/websites/${site.id}/articles/${r.id}`, headers: h })).json().fbText).toBe("");
+    const w = (await app.inject({ method: "POST", url: `/api/websites/${site.id}/articles/${r.id}/fb-text`, headers: h })).json();
+    expect(w.fbText).toBe("🏡 Caption mới  #nhadat");
+  });
+});

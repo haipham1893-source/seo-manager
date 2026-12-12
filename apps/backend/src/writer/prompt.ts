@@ -109,3 +109,20 @@ export function mediaQueries(keyword: string): string[] {
   }
   return [...out].filter(Boolean);
 }
+
+export const FB_SYSTEM = "Bạn viết bài đăng Fanpage Facebook tiếng Việt cho website bất động sản. Chỉ trả về đúng nội dung bài đăng, không giải thích, không markdown, không link.";
+
+export function buildFbPrompt(p: { title: string; metaDesc: string; text: string }): string {
+  return [
+    `Tiêu đề bài: ${p.title}`,
+    p.metaDesc ? `Tóm tắt: ${p.metaDesc}` : "",
+    `Trích nội dung:\n${p.text.slice(0, 1500)}`,
+    "Viết bài đăng Fanpage 3-5 câu: mở đầu gây tò mò, nêu 1-2 ý giá trị nhất, 1-3 emoji vừa phải, kết bằng lời mời đọc tiếp, thêm 2-4 hashtag tiếng Việt. KHÔNG chèn link (link tự gắn).",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export function cleanFbText(t: string): string {
+  return t.replace(/https?:\/\/\S+/g, "").replace(/^["'`]+|["'`]+$/g, "").trim().slice(0, 2000);
+}

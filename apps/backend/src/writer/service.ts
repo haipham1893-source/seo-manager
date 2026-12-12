@@ -10,7 +10,7 @@ import type { WordPressService } from "../wordpress/service.js";
 import type { FacebookService, FbPostResult } from "../facebook/service.js";
 import { FbError } from "../facebook/graph.js";
 import type { ImageLibrary } from "../images/library.js";
-import { SYSTEM_PROMPT, buildPrompt, composeHtml, mediaQueries, parseDraft, sanitizeHtml, slugify, type ArticleImage } from "./prompt.js";
+import { FB_SYSTEM, SYSTEM_PROMPT, buildFbPrompt, buildPrompt, cleanFbText, composeHtml, mediaQueries, parseDraft, sanitizeHtml, slugify, type ArticleImage } from "./prompt.js";
 
 const TOKEN = ["app", "claude", "oauth_token"] as const;
 
@@ -244,8 +244,30 @@ export class WriterService {
       .run(r.id, r.status, r.link, now, now, id);
     this.logger.info({ article: id, wpId: r.id, status: r.status }, "article sent to wordpress");
     // Live post → share on the website's Fanpages with auto-post on (W20). Never fails the publish.
-    if (r.status === "publish" && this.deps.fb) await this.deps.fb.postArticle(id, websiteId, a.fbText || a.metaDesc, r.link, true);
+    if (r.status === "publish" && this.deps.fb && this.deps.fb.pagesFor(websiteId, true).length) {
+      await this.deps.fb.postArticle(id, websiteId, await this.fbTextFor(websiteId, a), r.link, true);
+    }
     return this.get(websiteId, id);
+  }
+
+  /** Claude writes the Fanpage caption (for articles written before W20, or to rewrite it). */
+  async writeFbText(websiteId: string, id: string): Promise<Article> {
+    const a = this.get(websiteId, id);
+    if (a.status !== "ready" && a.status !== "published") throw new ConflictError("article is not written yet");
+    const text = a.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const out = await this.runner.run({ prompt: buildFbPrompt({ title: a.title, metaDesc: a.metaDesc, text }), system: FB_SYSTEM, token: this.token(), timeoutMs: 120_000 });
+    this.sqlite.prepare("UPDATE articles SET fb_text = ?, updated_at = ? WHERE id = ?").run(cleanFbText(out), this.now(), id);
+    return this.get(websiteId, id);
+  }
+
+  /** Caption for posting: the stored one, else Claude writes it now, else the meta description. */
+  private async fbTextFor(websiteId: string, a: Article): Promise<string> {
+    if (a.fbText) return a.fbText;
+    try {
+      return (await this.writeFbText(websiteId, a.id)).fbText || a.metaDesc;
+    } catch {
+      return a.metaDesc;
+    }
   }
 
   /** Manual (re)post of a live article to the website's Fanpages. */
@@ -253,7 +275,7 @@ export class WriterService {
     const a = this.get(websiteId, id);
     if (a.status !== "published" || a.wpStatus !== "publish" || !a.wpLink) throw new ConflictError("article is not live on the website yet");
     if (!this.deps.fb || !this.deps.fb.pagesFor(websiteId, false).length) throw new FbError("not_configured", "no Facebook Page linked to this website");
-    await this.deps.fb.postArticle(id, websiteId, a.fbText || a.metaDesc, a.wpLink, false);
+    await this.deps.fb.postArticle(id, websiteId, await this.fbTextFor(websiteId, a), a.wpLink, false);
     return this.get(websiteId, id);
   }
 
