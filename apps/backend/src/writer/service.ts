@@ -9,6 +9,7 @@ import { WpError } from "../wordpress/client.js";
 import type { WordPressService } from "../wordpress/service.js";
 import type { FacebookService, FbPostResult } from "../facebook/service.js";
 import { FbError } from "../facebook/graph.js";
+import type { ImageLibrary } from "../images/library.js";
 import { SYSTEM_PROMPT, buildPrompt, composeHtml, mediaQueries, parseDraft, sanitizeHtml, slugify, type ArticleImage } from "./prompt.js";
 
 const TOKEN = ["app", "claude", "oauth_token"] as const;
@@ -68,7 +69,7 @@ export class WriterService {
     private readonly wp: WordPressService,
     private readonly runner: ClaudeRunner,
     private readonly logger: Logger,
-    private readonly deps: { now?: () => number; minWords?: number; fb?: FacebookService } = {},
+    private readonly deps: { now?: () => number; minWords?: number; fb?: FacebookService; images?: ImageLibrary } = {},
   ) {
     // Articles cut off by a restart.
     this.sqlite.prepare("UPDATE articles SET status = 'failed', error = ? WHERE status = 'writing'").run("Bị gián đoạn do máy chủ khởi động lại. Bấm Viết lại.");
@@ -177,22 +178,16 @@ export class WriterService {
     }
   }
 
-  /** Up to 3 images from the site's own Media library matching the keyword (W19). Never fails the article. */
+  /** Up to 3 images: site Media → Fanpage photos → openly licensed images (W19, W21). Never fails the article. */
   private async autoImages(websiteId: string, keyword: string, title: string): Promise<ArticleImage[]> {
-    if (!this.wp.isConnected(websiteId)) return [];
-    const picked = new Map<number, ArticleImage>();
+    if (!this.wp.isConnected(websiteId) || !this.deps.images) return [];
     try {
-      for (const q of mediaQueries(keyword)) {
-        for (const m of await this.wp.searchMedia(websiteId, q)) {
-          if (picked.size >= 3) break;
-          if (!picked.has(m.id)) picked.set(m.id, { wpId: m.id, url: m.url, thumb: m.thumb, alt: "" });
-        }
-        if (picked.size >= 3) break;
-      }
+      const picked = await this.deps.images.pick(websiteId, mediaQueries(keyword), 3, (i) => (i === 0 ? title : `${keyword} - ảnh ${i + 1}`));
+      return picked.map((p) => ({ wpId: p.wpId, url: p.url, thumb: p.thumb, alt: p.alt, credit: p.credit }));
     } catch (e) {
-      this.logger.warn({ websiteId, err: e instanceof Error ? e.message : String(e) }, "media search failed");
+      this.logger.warn({ websiteId, err: e instanceof Error ? e.message : String(e) }, "auto images failed");
+      return [];
     }
-    return [...picked.values()].map((im, i) => ({ ...im, alt: i === 0 ? title : `${keyword} - ảnh ${i + 1}` }));
   }
 
   /** Images in the site's Media library, for the picker. */

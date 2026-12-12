@@ -23,6 +23,7 @@ import { BadImageError, CLAUDE_MESSAGES, WriterService } from "./writer/service.
 import { OverviewService } from "./reports/overview.js";
 import { FB_MESSAGES, FacebookService } from "./facebook/service.js";
 import { FbError } from "./facebook/graph.js";
+import { ImageLibrary, SOURCE_ORDER, type SourceId } from "./images/library.js";
 
 export interface AppDeps {
   config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf" | "fbGraphVersion">;
@@ -55,7 +56,8 @@ const oauthClientBody = z.object({ clientId: z.string().trim().min(10).max(300),
 const keywordsBody = z.object({ keywords: z.array(z.string().trim().min(1).max(200)).min(1).max(500) });
 const claudeTokenBody = z.object({ token: z.string().trim().min(20).max(2000) });
 const articleBody = z.object({ keyword: z.string().trim().min(2).max(200), notes: z.string().max(2000).optional() });
-const articleImage = z.object({ wpId: z.number().int().positive(), url: z.string().url().max(2000), thumb: z.string().max(2000), alt: z.string().max(300) });
+const articleImage = z.object({ wpId: z.number().int().positive(), url: z.string().url().max(2000), thumb: z.string().max(2000), alt: z.string().max(300), credit: z.string().max(300).nullable().optional() });
+const importBody = z.object({ source: z.enum(["wp", "fanpage", "openverse"]), url: z.string().url().max(2000), thumb: z.string().max(2000), title: z.string().max(300).default(""), credit: z.string().max(300).nullable(), alt: z.string().max(300) });
 const articlePatch = z.object({ title: z.string().max(300).optional(), slug: z.string().max(200).optional(), metaDesc: z.string().max(500).optional(), html: z.string().max(400_000).optional(), images: z.array(articleImage).max(10).optional(), fbText: z.string().max(2000).optional() });
 const fbConnectBody = z.object({ appId: z.string().trim().min(5).max(30), appSecret: z.string().trim().min(10).max(100), userToken: z.string().trim().min(20).max(1000) });
 const fbPageBody = z.object({ websiteId: z.string().nullable().optional(), autoPost: z.boolean().optional() });
@@ -122,7 +124,8 @@ export function buildApp(deps: AppDeps) {
   const gsc = new GscService(deps.opened.sqlite, sites, deps.vault, deps.logger, { fetchImpl: deps.fetchImpl, now: deps.now });
 
   const fb = new FacebookService(deps.opened.sqlite, sites, deps.vault, deps.logger, { version: deps.config.fbGraphVersion, fetchImpl: deps.fetchImpl, now: deps.now });
-  const writerSvc = new WriterService(deps.opened.sqlite, sites, deps.vault, wp, deps.claude ?? new CliClaudeRunner(), deps.logger, { now: deps.now, fb });
+  const images = new ImageLibrary(wp, fb, deps.logger, deps.fetchImpl);
+  const writerSvc = new WriterService(deps.opened.sqlite, sites, deps.vault, wp, deps.claude ?? new CliClaudeRunner(), deps.logger, { now: deps.now, fb, images });
 
   const overview = new OverviewService(deps.opened.sqlite, sites, wp, deps.now);
 
@@ -304,6 +307,23 @@ export function buildApp(deps: AppDeps) {
     writerSvc.searchMedia(req.params.id, String(req.query.q ?? "").slice(0, 100)));
   app.post<{ Params: { id: string } }>("/api/websites/:id/media", { bodyLimit: 12 * 1024 * 1024 }, async (req, reply) =>
     reply.code(201).send(await writerSvc.uploadMedia(req.params.id, uploadBody.parse(req.body))));
+  // Image library, several sources (W21)
+  app.get<{ Params: { id: string }; Querystring: { q?: string; source?: string } }>("/api/websites/:id/images", async (req) => {
+    if (!sites.get(req.params.id)) throw new NotFoundError("website not found");
+    const source = (SOURCE_ORDER as string[]).includes(String(req.query.source)) ? (req.query.source as SourceId) : "wp";
+    return images.search(req.params.id, String(req.query.q ?? "").slice(0, 100), source);
+  });
+  app.post<{ Params: { id: string } }>("/api/websites/:id/images/import", async (req, reply) => {
+    const b = importBody.parse(req.body);
+    try {
+      const m = await images.importImage(req.params.id, { source: b.source, wpId: null, url: b.url, thumb: b.thumb, title: b.title, credit: b.credit }, b.alt);
+      return { wpId: m.wpId, url: m.url, thumb: m.thumb, alt: b.alt, credit: m.credit };
+    } catch (e) {
+      if (e instanceof WpError || e instanceof NotFoundError) throw e;
+      deps.logger.warn({ err: e instanceof Error ? e.message : String(e) }, "image import failed");
+      return reply.code(422).send({ error: "image_import" });
+    }
+  });
   app.delete<AP>("/api/websites/:id/articles/:aid", async (req, reply) => {
     writerSvc.remove(req.params.id, req.params.aid);
     return reply.code(204).send();

@@ -30,3 +30,5 @@ console.log('articles', JSON.stringify(d.prepare('SELECT status, error, score FR
 console.log('secrets', JSON.stringify(d.prepare('SELECT owner_entity, name, length(ciphertext) len FROM secrets').all()));
 " 2>&1
 docker logs seo-manager --since 24h 2>&1 | grep -E '"(article|claude|search console|google sign-in|wordpress)' | tail -8 | cut -c1-400
+echo "--- openverse probe"
+curl -sS --max-time 20 -A "SEO-Manager/1.0" "https://api.openverse.org/v1/images/?q=apartment&license_type=commercial&page_size=1" | head -c 600; echo

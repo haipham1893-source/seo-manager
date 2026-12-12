@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, errText, type Article, type ArticleImage, type WpMedia } from "../api";
+import { api, errText, type Article, type ArticleImage, type LibImage, type WpMedia } from "../api";
 import { ScoreBadge, fmtTime } from "./ui";
 import { FacebookPanel } from "./Facebook";
 
@@ -252,7 +252,8 @@ const toBase64 = (f: File) =>
 function ImagesPanel({ a, siteId, onChange }: { a: Article; siteId: string; onChange: (a: Article) => void }) {
   const editable = a.status === "ready";
   const [q, setQ] = useState(a.keyword);
-  const [results, setResults] = useState<WpMedia[] | null>(null);
+  const [results, setResults] = useState<LibImage[] | null>(null);
+  const [source, setSource] = useState<LibImage["source"]>("wp");
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [alts, setAlts] = useState<Record<number, string>>({});
@@ -265,13 +266,28 @@ function ImagesPanel({ a, siteId, onChange }: { a: Article; siteId: string; onCh
       setErr(errText(e));
     }
   };
-  const search = async () => {
+  const search = async (src = source) => {
     setBusy("search"); setErr(null);
-    try { setResults(await api<WpMedia[]>(`/websites/${siteId}/media?q=${encodeURIComponent(q)}`)); } catch (e) { setErr(errText(e)); } finally { setBusy(null); }
+    try { setResults(await api<LibImage[]>(`/websites/${siteId}/images?source=${src}&q=${encodeURIComponent(q)}`)); } catch (e) { setErr(errText(e)); } finally { setBusy(null); }
   };
+  const nextAlt = () => (a.images.length === 0 ? a.title : `${a.keyword} - ảnh ${a.images.length + 1}`);
   const add = (m: WpMedia) => {
     if (a.images.some((i) => i.wpId === m.id) || a.images.length >= 6) return;
-    void save([...a.images, { wpId: m.id, url: m.url, thumb: m.thumb, alt: m.alt || (a.images.length === 0 ? a.title : `${a.keyword} - ảnh ${a.images.length + 1}`) }]);
+    void save([...a.images, { wpId: m.id, url: m.url, thumb: m.thumb, alt: m.alt || nextAlt() }]);
+  };
+  /** Outside images (Fanpage, Openverse) are copied into the site's Media library first. */
+  const pick = async (im: LibImage) => {
+    if (a.images.length >= 6 || a.images.some((i) => i.url === im.url)) return;
+    if (im.wpId) return add({ id: im.wpId, url: im.url, thumb: im.thumb, alt: "", title: im.title });
+    setBusy("import"); setErr(null);
+    try {
+      const r = await api<ArticleImage>(`/websites/${siteId}/images/import`, { method: "POST", body: JSON.stringify({ source: im.source, url: im.url, thumb: im.thumb, title: im.title, credit: im.credit, alt: nextAlt() }) });
+      await save([...a.images, r]);
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(null);
+    }
   };
   const upload = async (f: File) => {
     setBusy("upload"); setErr(null);
@@ -302,6 +318,7 @@ function ImagesPanel({ a, siteId, onChange }: { a: Article; siteId: string; onCh
           <img src={im.thumb || im.url} alt="" />
           <div className="stack" style={{ gap: 4, flex: 1 }}>
             <span className="small strong">{i === 0 ? "Ảnh đại diện" : `Ảnh trong bài ${i}`}</span>
+            {im.credit && <span className="small muted">{im.credit}</span>}
             <input className="small" value={alts[im.wpId] ?? im.alt} disabled={!editable} onChange={(e) => setAlts((m) => ({ ...m, [im.wpId]: e.target.value }))} onBlur={() => saveAlt(i)} title="Mô tả ảnh (alt)" />
             {editable && <div className="row">
               {i > 0 && <button className="btn small" onClick={() => move(i)}>Làm ảnh đại diện</button>}
@@ -311,15 +328,22 @@ function ImagesPanel({ a, siteId, onChange }: { a: Article; siteId: string; onCh
         </div>
       ))}
       {editable && <>
+        <div className="seg">
+          {([["wp", "Media web"], ["fanpage", "Fanpage"], ["openverse", "Bản quyền mở"]] as const).map(([k, l]) => (
+            <button key={k} className={source === k ? "on" : ""} onClick={() => { setSource(k); setResults(null); void search(k); }}>{l}</button>
+          ))}
+        </div>
         <div className="row">
-          <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void search()} placeholder="Tìm ảnh trong thư viện web" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void search()} placeholder="Từ khóa tìm ảnh" />
           <button className="btn small" onClick={() => void search()} disabled={!!busy}>{busy === "search" ? "…" : "Tìm"}</button>
         </div>
-        {results && (results.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Không thấy ảnh nào. Thử từ ngắn hơn (vd: tên dự án).</p> : (
+        {busy === "import" && <p className="small muted" style={{ margin: 0 }}>Đang đưa ảnh vào Media của web…</p>}
+        {source === "openverse" && <p className="small muted" style={{ margin: 0 }}>Chỉ ảnh giấy phép mở cho dùng thương mại; tên tác giả tự ghi dưới ảnh.</p>}
+        {results && (results.length === 0 ? <p className="small muted" style={{ margin: 0 }}>{source === "fanpage" ? "Không có ảnh Fanpage nào có chú thích khớp (hoặc web chưa gắn Fanpage)." : "Không thấy ảnh nào. Thử từ ngắn hơn (vd: tên dự án)."}</p> : (
           <div className="img-grid">
             {results.map((m) => {
-              const used = a.images.some((i) => i.wpId === m.id);
-              return <button key={m.id} className={`img-pick ${used ? "used" : ""}`} onClick={() => add(m)} title={m.title}><img src={m.thumb} alt="" /></button>;
+              const used = a.images.some((i) => i.url === m.url || (m.wpId !== null && i.wpId === m.wpId));
+              return <button key={m.url} className={`img-pick ${used ? "used" : ""}`} onClick={() => void pick(m)} title={m.credit ?? m.title} disabled={!!busy}><img src={m.thumb} alt="" /></button>;
             })}
           </div>
         ))}

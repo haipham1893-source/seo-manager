@@ -76,10 +76,13 @@ export interface ArticleImage {
   url: string;
   thumb: string;
   alt: string;
+  /** Licence credit shown under the image (W21). */
+  credit?: string | null;
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const figure = (im: ArticleImage) => `<figure class="wp-block-image size-large"><img src="${esc(im.url)}" alt="${esc(im.alt)}" class="wp-image-${im.wpId}"/></figure>`;
+const figure = (im: ArticleImage) =>
+  `<figure class="wp-block-image size-large"><img src="${esc(im.url)}" alt="${esc(im.alt)}" class="wp-image-${im.wpId}"/>${im.credit ? `<figcaption>${esc(im.credit)}</figcaption>` : ""}</figure>`;
 
 /**
  * Puts images into the article body: one before the 1st, 3rd, 5th… <h2> (after the intro, then every other section).

@@ -25,3 +25,4 @@
 | T14 | Trang Tổng quan + cơ hội từ khóa (W18) | W18 | test overview; chạy thử giao diện |
 | T15 | Ảnh cho bài Claude (W19) | W19 | test images; chạy thử giao diện |
 | T16 | Fanpage Facebook (W20) | W20 | test facebook; chạy thử giao diện |
+| T17 | Thư viện ảnh nhiều nguồn (W21) | W21 | test images |

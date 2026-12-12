@@ -135,6 +135,33 @@ export class FacebookService {
       .all(articleId) as { page_id: string; name: string; post_id: string | null; error: string | null }[])
       .map((r) => ({ pageId: r.page_id, pageName: r.name, postId: r.post_id, error: r.error }));
   }
+
+  /** Photos of the website's linked Pages whose caption contains the words (W21). Cached 1 hour per page. */
+  private photoCache = new Map<string, { at: number; photos: { id: string; caption: string; url: string; thumb: string }[] }>();
+  async searchPhotos(websiteId: string, q: string) {
+    const words = q.toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+    const out: { id: string; caption: string; url: string; thumb: string; page: string }[] = [];
+    for (const p of this.pagesFor(websiteId, false)) {
+      let c = this.photoCache.get(p.pageId);
+      if (!c || Date.now() - c.at > 3_600_000) {
+        const token = this.vault.getSecret(...pageSecret(p.pageId));
+        if (!token) continue;
+        try {
+          c = { at: Date.now(), photos: await this.graph.pagePhotos(p.pageId, token) };
+          this.photoCache.set(p.pageId, c);
+        } catch (e) {
+          this.logger.warn({ pageId: p.pageId, err: e instanceof Error ? e.message : String(e) }, "facebook photos failed");
+          continue;
+        }
+      }
+      for (const ph of c.photos) {
+        const cap = ph.caption.toLowerCase();
+        const hits = words.filter((w) => cap.includes(w)).length;
+        if (!words.length || hits >= Math.min(2, words.length)) out.push({ ...ph, page: p.name });
+      }
+    }
+    return out;
+  }
 }
 
 export const FB_MESSAGES: Record<string, string> = {

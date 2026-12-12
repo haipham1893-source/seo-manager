@@ -82,4 +82,19 @@ export class GraphClient {
     const j = await this.call<{ id: string }>(`/${pageId}/feed`, { access_token: pageToken, message, link }, "POST");
     return j.id;
   }
+
+  /** Photos the Page uploaded (newest first), with their caption. */
+  async pagePhotos(pageId: string, pageToken: string, limit = 100): Promise<{ id: string; caption: string; url: string; thumb: string }[]> {
+    const j = await this.call<{ data: { id: string; name?: string; images?: { source: string; width: number; height: number }[] }[] }>(
+      `/${pageId}/photos`,
+      { access_token: pageToken, type: "uploaded", fields: "id,name,images", limit: String(limit) },
+    );
+    return j.data
+      .filter((p) => p.images?.length)
+      .map((p) => {
+        const imgs = [...p.images!].sort((a, b) => b.width - a.width);
+        const thumb = [...imgs].reverse().find((x) => x.width >= 200) ?? imgs[imgs.length - 1]!;
+        return { id: p.id, caption: p.name ?? "", url: imgs[0]!.source, thumb: thumb.source };
+      });
+  }
 }
