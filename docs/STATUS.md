@@ -25,3 +25,8 @@ Chờ sếp:
 - Backend: ClaudeRunner (Claude Code CLI trong image, không công cụ, thư mục tạm), WriterService (hàng đợi 1 bài, chấm điểm, sửa, viết lại, đăng nháp/đăng ngay, xóa chỉ trong app). Test writer.test.ts (5), tổng backend 40 đạt.
 - Giao diện: tab "Viết bài bằng Claude" trong chi tiết website, thẻ Claude trong Cài đặt. Đã chạy thử Playwright, không lỗi trang.
 - Còn: sếp dán token; kiểm thật trên VPS (CLI trong container gọi được Claude bằng token gói).
+
+### 12/12: kết nối thật + Tổng quan (T14)
+- VPS: 2 web (duan-batdongsan.com, vinhomes-center.com) đã nối WordPress (2.812 bài), Search Console đăng nhập Google (OAuth) đã tải dữ liệu, token Claude đã lưu (đã gọi thử thành công khi lưu). Chưa có bài Claude, chưa có từ khóa theo dõi.
+- C12 (lỗi WordPress), C13 (OAuth GSC), C14/W18 (Tổng quan + cơ hội từ khóa, test overview). Tổng backend 50 test.
+- Còn: T9 làm lại giao diện cho sếp duyệt.

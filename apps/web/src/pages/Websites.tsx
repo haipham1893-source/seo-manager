@@ -3,11 +3,11 @@ import { api, errText, type WebsiteWithWp } from "../api";
 import { SiteDetail } from "./SiteDetail";
 import { ScoreBadge, StatusDot } from "./ui";
 
-export function Websites() {
+export function Websites({ initialOpen = null }: { initialOpen?: string | null } = {}) {
   const [list, setList] = useState<WebsiteWithWp[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(initialOpen);
   const [q, setQ] = useState("");
 
   const load = useCallback(async () => {

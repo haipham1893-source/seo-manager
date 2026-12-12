@@ -20,6 +20,7 @@ import { GscError } from "./gsc/google.js";
 import { GscService } from "./gsc/service.js";
 import { ClaudeError, CliClaudeRunner, type ClaudeRunner } from "./claude/runner.js";
 import { CLAUDE_MESSAGES, WriterService } from "./writer/service.js";
+import { OverviewService } from "./reports/overview.js";
 
 export interface AppDeps {
   config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf">;
@@ -115,6 +116,8 @@ export function buildApp(deps: AppDeps) {
   const gsc = new GscService(deps.opened.sqlite, sites, deps.vault, deps.logger, { fetchImpl: deps.fetchImpl, now: deps.now });
 
   const writerSvc = new WriterService(deps.opened.sqlite, sites, deps.vault, wp, deps.claude ?? new CliClaudeRunner(), deps.logger, { now: deps.now });
+
+  const overview = new OverviewService(deps.opened.sqlite, sites, wp, deps.now);
 
   void app.register(cookie);
   app.decorateRequest("user", null);
@@ -252,6 +255,9 @@ export function buildApp(deps: AppDeps) {
     gsc.removeKeyword(req.params.id, req.params.kid);
     return reply.code(204).send();
   });
+
+  // --- Report (W18)
+  app.get("/api/overview", async () => overview.overview());
 
   // --- Claude writes articles, published as new WordPress posts (T13, W15–W17)
   app.get("/api/claude/status", async () => writerSvc.status());

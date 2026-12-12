@@ -62,5 +62,16 @@ export interface Article {
   title: string; slug: string; metaDesc: string; html: string; score: number | null; issues: Issue[]; error: string | null;
   wpId: number | null; wpStatus: string | null; wpLink: string | null; createdAt: string; updatedAt: string; publishedAt: string | null;
 }
+export interface SiteOverview {
+  id: string; name: string; url: string; up: boolean | null; error: string | null; uptime7d: number | null; wpConnected: boolean;
+  posts: number; avgScore: number | null; needWork: number; clicks28: number; clicksPrev28: number; impressions28: number; impressionsPrev28: number;
+  position28: number | null; hasGsc: boolean; articlesReady: number; published30d: number; keywords: number;
+}
+export interface Opportunity { websiteId: string; site: string; query: string; impressions: number; clicks: number; position: number; tracked: boolean }
+export interface Overview {
+  sites: SiteOverview[];
+  totals: { posts: number; needWork: number; clicks28: number; clicksPrev28: number; impressions28: number; impressionsPrev28: number; articlesReady: number; published30d: number; keywords: number; avgScore: number | null; down: number };
+  opportunities: Opportunity[];
+}
 export interface SystemInfo { version: string; schemaVersion: number; changeLog: { total: number } }
 export interface AuthState { setUp: boolean; user: { username: string } | null }
