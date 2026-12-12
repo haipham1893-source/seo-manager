@@ -92,9 +92,15 @@ function Load-Image([string]$file) {
 function Rel([string]$full) { $full.Substring($script:Root.Length).TrimStart('\').Replace('\', '/') }
 
 function Scan {
-  $files = Get-ChildItem -LiteralPath $script:Root -Recurse -File -ErrorAction SilentlyContinue |
-    Where-Object { $Exts -contains $_.Extension.ToLowerInvariant() -and $_.Length -gt 0 }
-  $list = @($files | ForEach-Object { @{ path = (Rel $_.FullName); size = [long]$_.Length; mtime = $_.LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ') } })
+  # .NET enumeration keeps the folder prefix exactly as given (Get-ChildItem may expand 8.3 short names).
+  $list = New-Object System.Collections.ArrayList
+  foreach ($f in [IO.Directory]::EnumerateFiles($script:Root, '*', [IO.SearchOption]::AllDirectories)) {
+    if (-not ($Exts -contains [IO.Path]::GetExtension($f).ToLowerInvariant())) { continue }
+    $fi = New-Object IO.FileInfo $f
+    if ($fi.Length -le 0) { continue }
+    $null = $list.Add(@{ path = (Rel $f); size = [long]$fi.Length; mtime = $fi.LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ') })
+  }
+  $list = @($list)
   $r = Api 'POST' '/api/agent/sync' @{ files = $list } 120
   $script:Queue = New-Object System.Collections.Queue
   foreach ($p in @($r.needThumbs)) { if ($p) { $script:Queue.Enqueue([string]$p) } }
