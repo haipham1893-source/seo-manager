@@ -77,7 +77,12 @@ const GSC_MESSAGES: Record<GscError["code"], string> = {
 const WP_MESSAGES: Record<WpError["code"], string> = {
   unreachable: "Không kết nối được tới website.",
   not_wordpress: "Không thấy WordPress REST API ở địa chỉ này (web không phải WordPress, hoặc REST bị chặn).",
-  auth: "Sai tên đăng nhập hoặc mật khẩu ứng dụng.",
+  auth: "Website chưa kết nối WordPress hoặc thông tin đăng nhập không còn đúng.",
+  auth_user: "WordPress báo KHÔNG CÓ tên đăng nhập này. Dùng đúng tên đăng nhập (hoặc email) của tài khoản đã tạo mật khẩu ứng dụng, không dùng tên hiển thị.",
+  auth_password: "WordPress báo SAI MẬT KHẨU ỨNG DỤNG. Dán dãy 24 ký tự WordPress hiện ra lúc tạo (không phải mật khẩu đăng nhập, không phải tên \"web manager\"). Nếu không chắc, xóa và tạo mật khẩu ứng dụng mới.",
+  auth_header: "Website KHÔNG NHẬN được thông tin đăng nhập: hosting đang chặn header Authorization. Cách sửa: thêm dòng  SetEnvIf Authorization \"(.*)\" HTTP_AUTHORIZATION=$1  vào đầu file .htaccess của web (hoặc nhờ bên hosting bật), rồi bấm kết nối lại.",
+  app_passwords_off: "Website đang TẮT Application Passwords (thường do plugin bảo mật như Wordfence, iThemes/Solid Security, hoặc web chưa có HTTPS). Bật lại trong plugin bảo mật rồi kết nối lại.",
+  blocked: "Tường lửa hoặc plugin bảo mật của website chặn REST API (lỗi 401/403 không phải của WordPress). Cho phép /wp-json/ trong plugin bảo mật hoặc Cloudflare rồi thử lại.",
   forbidden: "Tài khoản này không có quyền sửa bài viết.",
   bad_response: "WordPress trả về lỗi không mong đợi.",
 };

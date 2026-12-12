@@ -70,8 +70,15 @@ export class WordPressService {
   async connect(id: string, username: string, password: string): Promise<SiteSummary> {
     const s = this.site(id);
     const c = new WpClient({ baseUrl: s.url, username, password, fetchImpl: this.deps.fetchImpl });
-    const info = await c.siteInfo();
-    await c.verifyAuth();
+    let info;
+    try {
+      info = await c.siteInfo();
+      await c.verifyAuth();
+    } catch (e) {
+      // Reason only, never the password: needed to tell the boss what to fix on the site.
+      this.logger.warn({ websiteId: id, url: s.url, reason: e instanceof WpError ? e.code : "unexpected", detail: e instanceof Error ? e.message : String(e) }, "wordpress connect failed");
+      throw e;
+    }
     this.vault.putSecret("websites", id, SECRET, password.replace(/\s+/g, ""));
     this.sqlite
       .prepare(
@@ -80,7 +87,7 @@ export class WordPressService {
            seo_plugin = excluded.seo_plugin, connected_at = excluded.connected_at, last_error = NULL`,
       )
       .run(id, username.trim(), info.name, info.seoPlugin, this.now());
-    this.logger.info({ websiteId: id, seoPlugin: info.seoPlugin }, "wordpress connected");
+    this.logger.info({ websiteId: id, seoPlugin: info.seoPlugin, restBase: info.restBase }, "wordpress connected");
     return this.summary(id);
   }
 

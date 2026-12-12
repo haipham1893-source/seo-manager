@@ -84,3 +84,10 @@ jobs:
             echo "--- listening 80/443"; (ss -ltnp 2>/dev/null || netstat -ltnp) | grep -E ":(80|443) " || true;
             echo "--- web servers"; for s in nginx caddy traefik apache2 httpd; do command -v $s >/dev/null && echo "$s installed"; systemctl is-active $s 2>/dev/null | sed "s/^/$s: /"; done;
             ls /etc/nginx/sites-enabled /etc/caddy 2>/dev/null || true' || true
+      - name: WordPress diagnosis (read-only, no passwords)
+        if: steps.vps.outputs.go == 'true'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER || 'root' }}
+        run: |
+          ssh -i ~/.ssh/id_deploy -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'bash -s' < deploy/wp-diagnose.sh || true

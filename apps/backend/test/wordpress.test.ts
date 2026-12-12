@@ -13,7 +13,7 @@ function fakeWp(opts: { password?: string; yoast?: boolean } = {}) {
     const okAuth = auth === "Basic " + Buffer.from(`admin:${(opts.password ?? PASSWORD).replace(/\s+/g, "")}`).toString("base64");
     if (url === "https://nhadat.vn/") return new Response("<html>ok</html>", { status: 200 });
     if (url === "https://nhadat.vn/wp-json/") return Response.json({ name: "Nhà Đất", namespaces: ["wp/v2", ...(opts.yoast === false ? [] : ["yoast/v1"])] });
-    if (!okAuth) return Response.json({ code: "rest_not_logged_in" }, { status: 401 });
+    if (!okAuth) return Response.json({ code: auth ? "incorrect_password" : "rest_not_logged_in" }, { status: 401 });
     if (url.startsWith("https://nhadat.vn/wp-json/wp/v2/users/me")) return Response.json({ name: "Admin", capabilities: { edit_posts: true } });
     if (url.includes("/wp/v2/posts")) {
       return Response.json(
@@ -43,7 +43,7 @@ describe("WordPress (phase 2W)", () => {
     const { app, h, id, opened } = await setup();
     const bad = await app.inject({ method: "POST", url: `/api/websites/${id}/wp/connect`, headers: h, payload: { username: "admin", appPassword: "wrong-password-123" } });
     expect(bad.statusCode).toBe(422);
-    expect(bad.json().error).toBe("wp_auth");
+    expect(bad.json().error).toBe("wp_auth_password");
     const ok = await app.inject({ method: "POST", url: `/api/websites/${id}/wp/connect`, headers: h, payload: { username: "admin", appPassword: PASSWORD } });
     expect(ok.statusCode).toBe(200);
     expect(ok.json()).toMatchObject({ connected: true, username: "admin", siteName: "Nhà Đất", seoPlugin: "yoast" });
