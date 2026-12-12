@@ -47,6 +47,11 @@ function Api([string]$method, [string]$path, $body = $null, [int]$timeoutSec = 6
   Invoke-RestMethod @p
 }
 
+function Sha256File([string]$f) {
+  $h = [Security.Cryptography.SHA256]::Create()
+  try { -join ($h.ComputeHash([IO.File]::ReadAllBytes($f)) | ForEach-Object { $_.ToString('x2') }) } finally { $h.Dispose() }
+}
+
 function Get-Orientation($img) {
   try { if ($img.PropertyIdList -contains 0x0112) { return [int]$img.GetPropertyItem(0x0112).Value[0] } } catch {}
   return 1
@@ -139,13 +144,13 @@ function Serve($req) {
 }
 
 function Hello {
-  $mine = (Get-FileHash -Algorithm SHA256 -LiteralPath $PSCommandPath).Hash.ToLowerInvariant()
+  $mine = Sha256File $PSCommandPath
   $r = Api 'POST' '/api/agent/hello' @{ folder = $script:Root; computer = $env:COMPUTERNAME; scriptSha = $mine }
   if (-not $NoUpdate -and $r.scriptSha -and $r.scriptSha -ne $mine) {
     Log "co ban moi, dang cap nhat"
     $tmp = "$PSCommandPath.new"
     Invoke-WebRequest -UseBasicParsing -Uri "$($script:Srv)/agent.ps1" -OutFile $tmp
-    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $tmp).Hash.ToLowerInvariant() -eq $r.scriptSha) {
+    if ((Sha256File $tmp) -eq $r.scriptSha) {
       Move-Item $tmp $PSCommandPath -Force
       return $true
     }

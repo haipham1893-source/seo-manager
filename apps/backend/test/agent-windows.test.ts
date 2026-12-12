@@ -24,7 +24,10 @@ describe.runIf(process.platform === "win32")("agent.ps1 on Windows (W23)", () =>
     const script = path.resolve(__dirname, "../../web/public/agent.ps1");
 
     let out = "";
-    const ps = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Once", "-NoUpdate", "-Server", server, "-Token", token, "-Folder", folder, "-AgentDir", agentDir]);
+    const ps = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Once", "-NoUpdate", "-Server", server, "-Token", token, "-Folder", folder, "-AgentDir", agentDir], {
+      // Like a normal computer: the runner's PSModulePath points at PowerShell 7 modules.
+      env: { ...process.env, PSModulePath: "" },
+    });
     ps.stdout.on("data", (d) => (out += d));
     ps.stderr.on("data", (d) => (out += d));
     const exited = new Promise<number>((r) => ps.on("exit", (c) => r(c ?? -1)));
