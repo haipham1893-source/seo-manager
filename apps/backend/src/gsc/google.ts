@@ -189,13 +189,24 @@ export class GscClient {
 /** Pick the property for a website: domain property first, then URL-prefix with/without www. */
 export function matchProperty(siteUrl: string, properties: string[]): string | null {
   const u = new URL(siteUrl);
-  const bare = u.hostname.replace(/^www\./, "");
-  const candidates = [
-    `sc-domain:${bare}`,
-    `${u.protocol}//${u.hostname}/`,
-    `${u.protocol}//www.${bare}/`,
-    `${u.protocol}//${bare}/`,
-    `http://${u.hostname}/`,
-  ];
-  return candidates.find((c) => properties.includes(c)) ?? null;
+  const bare = u.hostname.toLowerCase().replace(/^www\./, "");
+  const norm = (p: string) => p.toLowerCase();
+  const props = properties.map(norm);
+  // Domain property first, then URL-prefix: same scheme first, then the other (sites often moved http → https), with/without www.
+  const other = u.protocol === "https:" ? "http:" : "https:";
+  const candidates = [`sc-domain:${bare}`];
+  for (const proto of [u.protocol, other]) for (const host of [u.hostname.toLowerCase(), `www.${bare}`, bare]) candidates.push(`${proto}//${host}/`);
+  for (const c of candidates) {
+    const k = props.indexOf(c);
+    if (k >= 0) return properties[k]!;
+  }
+  // Last resort: a URL-prefix property on a sub-path of the same host.
+  const k = props.findIndex((p) => {
+    try {
+      return !p.startsWith("sc-domain:") && new URL(p).hostname.replace(/^www\./, "") === bare;
+    } catch {
+      return false;
+    }
+  });
+  return k >= 0 ? properties[k]! : null;
 }

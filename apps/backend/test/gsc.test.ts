@@ -87,3 +87,14 @@ describe("Search Console + keywords (T11, T12)", () => {
     expect(kws.find((k) => k.keyword === "đất nền")!.position).toBeNull();
   });
 });
+
+describe("matchProperty variants", () => {
+  it("site saved as http matches an https property, www or not, case-insensitive, sub-path last", () => {
+    expect(matchProperty("http://duan-batdongsan.com/", ["https://duan-batdongsan.com/"])).toBe("https://duan-batdongsan.com/");
+    expect(matchProperty("http://duan-batdongsan.com/", ["https://www.duan-batdongsan.com/"])).toBe("https://www.duan-batdongsan.com/");
+    expect(matchProperty("https://www.x.vn/", ["sc-domain:x.vn", "https://www.x.vn/"])).toBe("sc-domain:x.vn");
+    expect(matchProperty("https://x.vn/", ["https://X.vn/"])).toBe("https://X.vn/");
+    expect(matchProperty("https://x.vn/", ["https://x.vn/blog/"])).toBe("https://x.vn/blog/");
+    expect(matchProperty("https://x.vn/", ["https://y.vn/"])).toBeNull();
+  });
+});

@@ -101,6 +101,13 @@ function GscCard() {
                 ))}
               </tbody>
             </table>
+            {st.sites.some((x) => !x.property) && (
+              <div className="note small">
+                {st.properties.length === 0
+                  ? <>Tài khoản <b>{st.clientEmail}</b> không thấy thuộc tính Search Console nào. Có thể web được xác minh bằng tài khoản Google khác: bấm <b>Đăng nhập lại</b> và chọn đúng tài khoản đó, hoặc vào Search Console thêm {st.clientEmail} làm Chủ sở hữu.</>
+                  : <>Tài khoản này thấy các thuộc tính: {st.properties.map((p) => <code key={p} style={{ marginRight: 6 }}>{p}</code>)}. Web chưa khớp thì kiểm tra địa chỉ web trong app có cùng tên miền không.</>}
+              </div>
+            )}
             <div className="row">
               <button className="btn primary" disabled={!!busy} onClick={() => void sync()}>{busy === "sync" ? "Đang tải dữ liệu…" : "Tải dữ liệu ngay"}</button>
               <button className="btn ghost" onClick={() => void load()}>Kiểm tra lại quyền</button>
