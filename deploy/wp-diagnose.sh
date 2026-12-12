@@ -12,6 +12,7 @@ for u in $URLS; do
   final=$(curl -sSL -o /dev/null -w '%{http_code} %{url_effective}' --max-time 20 "${u}wp-json/")
   echo "wp-json: $final"
   base=$(echo "$final" | awk '{print $2}' | sed 's#wp-json/\?$##')
+  echo "headers:"; curl -sSI --max-time 20 "${base}wp-json/" | grep -iE "^(server|x-powered-by|x-litespeed|cf-ray|x-turbo|platform|x-cache)" | head
   echo -n "fake-auth users/me: "
   curl -sS --max-time 20 -u "seo-manager-probe:xxxx xxxx xxxx xxxx" "${base}wp-json/wp/v2/users/me" | head -c 300; echo
   echo -n "auth index: "
