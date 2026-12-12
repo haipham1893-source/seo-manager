@@ -154,9 +154,13 @@ export class LocalAgents {
       .prepare(`SELECT id, agent_id, path, search FROM local_images WHERE has_thumb = 1 AND agent_id IN (${online.map(() => "?").join(",")}) ORDER BY updated_at DESC LIMIT 5000`)
       .all(...online) as { id: string; agent_id: string; path: string; search: string }[];
     if (!words.length) return rows.slice(0, limit).map((r) => this.hit(r));
-    const need = Math.min(words.length, 2);
+    // Whole words only ("ho" must not match "vinhomes"); short queries need every word, long ones half.
+    const need = words.length <= 2 ? words.length : Math.max(2, Math.ceil(words.length / 2));
     return rows
-      .map((r) => ({ r, s: words.filter((w) => r.search.includes(w)).length }))
+      .map((r) => {
+        const tokens = new Set(r.search.split(/[^a-z0-9]+/));
+        return { r, s: words.filter((w) => tokens.has(w)).length };
+      })
       .filter((x) => x.s >= need)
       .sort((a, b) => b.s - a.s)
       .slice(0, limit)

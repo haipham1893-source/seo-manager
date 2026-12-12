@@ -50,6 +50,9 @@ describe("local image agent (W23)", () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ source: "local", wpId: null, title: "phối cảnh tổng thể" });
     expect(found[0].url).toMatch(/^local:/);
+    // whole words: "ho" does not match "vinhomes", "can" does not match "canh"
+    const can = (await app.inject({ method: "GET", url: `/api/websites/${site.id}/images?source=local&q=${encodeURIComponent("căn hộ mẫu")}`, headers: { cookie } })).json();
+    expect(can.map((x: { title: string }) => x.title)).toEqual(["căn hộ mẫu"]);
     const thumb = await app.inject({ method: "GET", url: found[0].thumb, headers: { cookie } });
     expect(thumb.statusCode).toBe(200);
     expect(thumb.headers["content-type"]).toBe("image/jpeg");
