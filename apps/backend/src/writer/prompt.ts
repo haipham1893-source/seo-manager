@@ -2,13 +2,14 @@ import { ClaudeError } from "../claude/runner.js";
 
 export const SYSTEM_PROMPT = `Bạn là biên tập viên SEO tiếng Việt cho website WordPress. Viết bài gốc, chính xác, hữu ích cho người đọc thật, không nhồi từ khóa, không bịa số liệu, không nhắc mình là AI.
 Chỉ trả về MỘT đối tượng JSON hợp lệ, không markdown, không giải thích, đúng các trường:
-{"title": string (50-60 ký tự, có từ khóa chính), "slug": string (không dấu, gạch ngang, có từ khóa), "metaDescription": string (140-160 ký tự, có từ khóa), "html": string (nội dung bài bằng HTML: đoạn <p>, ít nhất 4 <h2>, có thể <h3>, <ul>; KHÔNG có <h1>, <html>, <body>, <script>, ảnh)}`;
+{"title": string (50-60 ký tự, có từ khóa chính), "slug": string (không dấu, gạch ngang, có từ khóa), "metaDescription": string (140-160 ký tự, có từ khóa), "html": string (nội dung bài bằng HTML: đoạn <p>, ít nhất 4 <h2>, có thể <h3>, <ul>; KHÔNG có <h1>, <html>, <body>, <script>, ảnh), "facebookPost": string (bài đăng Fanpage 3-5 câu, mở đầu gây tò mò, 1-3 emoji vừa phải, kết bằng lời mời đọc tiếp, 2-4 hashtag tiếng Việt; KHÔNG chèn link, link sẽ được gắn tự động)}`;
 
 export interface ArticleDraft {
   title: string;
   slug: string;
   metaDescription: string;
   html: string;
+  facebookPost: string;
 }
 
 export function buildPrompt(p: { siteName: string; siteUrl: string; keyword: string; notes: string; existing: { title: string; link: string }[]; minWords: number }): string {
@@ -44,6 +45,7 @@ export function parseDraft(text: string): ArticleDraft {
     slug: slugify(String(j.slug || j.title)),
     metaDescription: String(j.metaDescription ?? "").trim(),
     html: sanitizeHtml(String(j.html)),
+    facebookPost: String(j.facebookPost ?? "").replace(/https?:\/\/\S+/g, "").trim().slice(0, 2000),
   };
 }
 

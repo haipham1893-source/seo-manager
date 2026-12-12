@@ -21,6 +21,7 @@ export const TEST_CONFIG = {
   loginMaxFails: 5,
   loginWindowMinutes: 15,
   fastKdf: true,
+  fbGraphVersion: "v25.0",
 };
 
 export async function makeApp(opts: { dir?: string; now?: () => number; publicDir?: string; fetchImpl?: typeof fetch; ssl?: (h: string) => Promise<number | null>; claude?: import("../src/claude/runner.js").ClaudeRunner } = {}) {

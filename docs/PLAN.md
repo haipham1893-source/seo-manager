@@ -24,3 +24,4 @@
 | T13 | Token Claude (Vault) + ClaudeRunner (CLI trong image) + bảng articles + viết bài nền + đăng WordPress (nháp/đăng ngay) + giao diện tab "Viết bài" | W15–W17 | test writer (Claude giả + WordPress giả); CI smoke `claude --version` trong image |
 | T14 | Trang Tổng quan + cơ hội từ khóa (W18) | W18 | test overview; chạy thử giao diện |
 | T15 | Ảnh cho bài Claude (W19) | W19 | test images; chạy thử giao diện |
+| T16 | Fanpage Facebook (W20) | W20 | test facebook; chạy thử giao diện |

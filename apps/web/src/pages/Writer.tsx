@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, errText, type Article, type ArticleImage, type WpMedia } from "../api";
 import { ScoreBadge, fmtTime } from "./ui";
+import { FacebookPanel } from "./Facebook";
 
 const STATUS: Record<Article["status"], string> = { writing: "Claude đang viết…", ready: "Đã viết, chưa đăng", failed: "Lỗi", published: "Đã gửi lên WordPress" };
 
@@ -225,6 +226,7 @@ function ArticleView({ a, siteId, wpConnected, onBack, onChange, onRemoved }: {
           </div>
           <div className="stack">
           <ImagesPanel a={a} siteId={siteId} onChange={onChange} />
+          <FacebookPanel a={a} siteId={siteId} onChange={onChange} />
           <div className="card stack">
             <h3 style={{ margin: 0 }}>Chấm điểm SEO</h3>
             <ul className="issues">

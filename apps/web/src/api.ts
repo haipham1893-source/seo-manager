@@ -30,7 +30,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const code = body.error ?? `http_${res.status}`;
     if (res.status === 401 && code === "unauthorized") window.dispatchEvent(new Event("seo:logged-out"));
     const serverMsg = (body as { message?: string }).message;
-    throw new ApiError(res.status, code, MESSAGES[code] ?? ((code.startsWith("wp_") || code.startsWith("gsc_") || code.startsWith("claude_")) && serverMsg ? serverMsg : `Lỗi ${res.status}`));
+    throw new ApiError(res.status, code, MESSAGES[code] ?? ((code.startsWith("wp_") || code.startsWith("gsc_") || code.startsWith("claude_") || code.startsWith("fb_")) && serverMsg ? serverMsg : `Lỗi ${res.status}`));
   }
   return body;
 }
@@ -60,9 +60,12 @@ export interface GscSite {
 export interface KeywordRow { id: string; keyword: string; position: number | null; positionDate: string | null; change7d: number | null; clicks28d: number; impressions28d: number; history: { date: string; position: number }[] }
 export interface ArticleImage { wpId: number; url: string; thumb: string; alt: string }
 export interface WpMedia { id: number; url: string; thumb: string; alt: string; title: string }
+export interface FbPostResult { pageId: string; pageName: string; postId: string | null; error: string | null }
+export interface FbPage { pageId: string; name: string; picture: string | null; websiteId: string | null; autoPost: boolean; canPost: boolean }
+export interface FbStatus { appSet: boolean; appId: string | null; pages: FbPage[] }
 export interface Article {
   id: string; websiteId: string; keyword: string; notes: string; status: "writing" | "ready" | "failed" | "published";
-  title: string; slug: string; metaDesc: string; html: string; images: ArticleImage[]; preview: string; score: number | null; issues: Issue[]; error: string | null;
+  title: string; slug: string; metaDesc: string; html: string; images: ArticleImage[]; fbText: string; fbPosts: FbPostResult[]; preview: string; score: number | null; issues: Issue[]; error: string | null;
   wpId: number | null; wpStatus: string | null; wpLink: string | null; createdAt: string; updatedAt: string; publishedAt: string | null;
 }
 export interface SiteOverview {

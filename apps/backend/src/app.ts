@@ -21,9 +21,11 @@ import { GscService } from "./gsc/service.js";
 import { ClaudeError, CliClaudeRunner, type ClaudeRunner } from "./claude/runner.js";
 import { BadImageError, CLAUDE_MESSAGES, WriterService } from "./writer/service.js";
 import { OverviewService } from "./reports/overview.js";
+import { FB_MESSAGES, FacebookService } from "./facebook/service.js";
+import { FbError } from "./facebook/graph.js";
 
 export interface AppDeps {
-  config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf">;
+  config: Pick<AppConfig, "appVersion" | "publicDir" | "cookieSecure" | "sessionDays" | "loginMaxFails" | "loginWindowMinutes" | "fastKdf" | "fbGraphVersion">;
   opened: OpenedDb;
   device: DeviceInfo;
   vault: Vault;
@@ -54,7 +56,9 @@ const keywordsBody = z.object({ keywords: z.array(z.string().trim().min(1).max(2
 const claudeTokenBody = z.object({ token: z.string().trim().min(20).max(2000) });
 const articleBody = z.object({ keyword: z.string().trim().min(2).max(200), notes: z.string().max(2000).optional() });
 const articleImage = z.object({ wpId: z.number().int().positive(), url: z.string().url().max(2000), thumb: z.string().max(2000), alt: z.string().max(300) });
-const articlePatch = z.object({ title: z.string().max(300).optional(), slug: z.string().max(200).optional(), metaDesc: z.string().max(500).optional(), html: z.string().max(400_000).optional(), images: z.array(articleImage).max(10).optional() });
+const articlePatch = z.object({ title: z.string().max(300).optional(), slug: z.string().max(200).optional(), metaDesc: z.string().max(500).optional(), html: z.string().max(400_000).optional(), images: z.array(articleImage).max(10).optional(), fbText: z.string().max(2000).optional() });
+const fbConnectBody = z.object({ appId: z.string().trim().min(5).max(30), appSecret: z.string().trim().min(10).max(100), userToken: z.string().trim().min(20).max(1000) });
+const fbPageBody = z.object({ websiteId: z.string().nullable().optional(), autoPost: z.boolean().optional() });
 const uploadBody = z.object({ filename: z.string().min(1).max(200), mime: z.string().max(50), dataBase64: z.string().min(10), alt: z.string().max(300).default("") });
 const publishBody = z.object({ status: z.enum(["draft", "publish"]) });
 const passwordBody = z.object({ oldPassword: z.string().min(1).max(500), newPassword: z.string().min(1).max(500) });
@@ -117,7 +121,8 @@ export function buildApp(deps: AppDeps) {
 
   const gsc = new GscService(deps.opened.sqlite, sites, deps.vault, deps.logger, { fetchImpl: deps.fetchImpl, now: deps.now });
 
-  const writerSvc = new WriterService(deps.opened.sqlite, sites, deps.vault, wp, deps.claude ?? new CliClaudeRunner(), deps.logger, { now: deps.now });
+  const fb = new FacebookService(deps.opened.sqlite, sites, deps.vault, deps.logger, { version: deps.config.fbGraphVersion, fetchImpl: deps.fetchImpl, now: deps.now });
+  const writerSvc = new WriterService(deps.opened.sqlite, sites, deps.vault, wp, deps.claude ?? new CliClaudeRunner(), deps.logger, { now: deps.now, fb });
 
   const overview = new OverviewService(deps.opened.sqlite, sites, wp, deps.now);
 
@@ -136,6 +141,7 @@ export function buildApp(deps: AppDeps) {
     if (err instanceof AuthError) return reply.code(AUTH_STATUS[err.code]).send({ error: err.code });
     if (err instanceof GscError) return reply.code(422).send({ error: `gsc_${err.code}`, message: GSC_MESSAGES[err.code] });
     if (err instanceof ClaudeError) return reply.code(422).send({ error: `claude_${err.code}`, message: CLAUDE_MESSAGES[err.code] });
+    if (err instanceof FbError) return reply.code(422).send({ error: `fb_${err.code}`, message: FB_MESSAGES[err.code] });
     if (err instanceof BadImageError) return reply.code(400).send({ error: "bad_image" });
     if (err instanceof WpError) return reply.code(422).send({ error: `wp_${err.code}`, message: WP_MESSAGES[err.code] });
     if (err instanceof NotFoundError) return reply.code(404).send({ error: "not_found", message: err.message });
@@ -258,6 +264,19 @@ export function buildApp(deps: AppDeps) {
     gsc.removeKeyword(req.params.id, req.params.kid);
     return reply.code(204).send();
   });
+
+  // --- Facebook Pages (W20)
+  app.get("/api/fb/status", async () => fb.status());
+  app.put("/api/fb/connect", async (req) => {
+    const b = fbConnectBody.parse(req.body);
+    return fb.connect(b.appId, b.appSecret, b.userToken);
+  });
+  app.patch<{ Params: { pid: string } }>("/api/fb/pages/:pid", async (req) => fb.setPage(req.params.pid, fbPageBody.parse(req.body)));
+  app.delete("/api/fb", async (_req, reply) => {
+    fb.disconnect();
+    return reply.code(204).send();
+  });
+  app.post<{ Params: { id: string; aid: string } }>("/api/websites/:id/articles/:aid/facebook", async (req) => writerSvc.shareOnFacebook(req.params.id, req.params.aid));
 
   // --- Report (W18)
   app.get("/api/overview", async () => overview.overview());

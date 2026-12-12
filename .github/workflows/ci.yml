@@ -31,6 +31,7 @@ jobs:
           docker run -d --name smoke -p 127.0.0.1:3999:3000 seo-manager:ci
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3999/api/health && break; sleep 1; done; echo
           curl -fsS http://127.0.0.1:3999/ | grep -q '<div id="root">'
+          curl -fsS http://127.0.0.1:3999/privacy.html | grep -q 'quyền riêng tư'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3999/api/websites)" = 401
           docker logs smoke 2>&1 | grep -q "SETUP CODE"
           docker exec smoke sh -c 'test "$(stat -c %a /data/secrets.json)" = 600'

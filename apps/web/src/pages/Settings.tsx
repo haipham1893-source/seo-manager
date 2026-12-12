@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ClaudeCard } from "./Writer";
+import { FacebookCard } from "./Facebook";
 import { api, errText, type GscStatus, type SystemInfo } from "../api";
 
 export function Settings({ sys, onLoggedOut }: { sys: SystemInfo | null; onLoggedOut: () => void }) {
@@ -8,6 +9,7 @@ export function Settings({ sys, onLoggedOut }: { sys: SystemInfo | null; onLogge
       <header className="page-head"><div><h1>Cài đặt</h1></div></header>
       <ClaudeCard />
       <GscCard />
+      <FacebookCard />
       <div className="grid2">
         <PasswordCard onLoggedOut={onLoggedOut} />
         <div className="card stack">

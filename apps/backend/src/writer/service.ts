@@ -7,6 +7,8 @@ import type { Vault } from "../security/vault.js";
 import { auditPost, type Issue } from "../wordpress/audit.js";
 import { WpError } from "../wordpress/client.js";
 import type { WordPressService } from "../wordpress/service.js";
+import type { FacebookService, FbPostResult } from "../facebook/service.js";
+import { FbError } from "../facebook/graph.js";
 import { SYSTEM_PROMPT, buildPrompt, composeHtml, mediaQueries, parseDraft, sanitizeHtml, slugify, type ArticleImage } from "./prompt.js";
 
 const TOKEN = ["app", "claude", "oauth_token"] as const;
@@ -26,6 +28,8 @@ export interface Article {
   metaDesc: string;
   html: string;
   images: ArticleImage[];
+  fbText: string;
+  fbPosts: FbPostResult[];
   /** Body with images, for preview. */
   preview: string;
   score: number | null;
@@ -64,7 +68,7 @@ export class WriterService {
     private readonly wp: WordPressService,
     private readonly runner: ClaudeRunner,
     private readonly logger: Logger,
-    private readonly deps: { now?: () => number; minWords?: number } = {},
+    private readonly deps: { now?: () => number; minWords?: number; fb?: FacebookService } = {},
   ) {
     // Articles cut off by a restart.
     this.sqlite.prepare("UPDATE articles SET status = 'failed', error = ? WHERE status = 'writing'").run("Bị gián đoạn do máy chủ khởi động lại. Bấm Viết lại.");
@@ -104,13 +108,13 @@ export class WriterService {
 
   list(websiteId: string): Article[] {
     this.site(websiteId);
-    return (this.sqlite.prepare("SELECT * FROM articles WHERE website_id = ? ORDER BY created_at DESC").all(websiteId) as Row[]).map(toArticle);
+    return (this.sqlite.prepare("SELECT * FROM articles WHERE website_id = ? ORDER BY created_at DESC").all(websiteId) as Row[]).map((r) => toArticle(r));
   }
 
   get(websiteId: string, id: string): Article {
     const r = this.sqlite.prepare("SELECT * FROM articles WHERE id = ? AND website_id = ?").get(id, websiteId) as Row | undefined;
     if (!r) throw new NotFoundError(`article ${id} not found`);
-    return toArticle(r);
+    return toArticle(r, this.deps.fb?.postsFor(id) ?? []);
   }
 
   /** Queues a new article; returns at once with status "writing". */
@@ -163,8 +167,8 @@ export class WriterService {
       const images = a.images.length ? a.images : await this.autoImages(websiteId, a.keyword, d.title);
       const audit = auditPost({ title: d.title, seoTitle: d.title, seoDesc: d.metaDescription, html: composeHtml(d.html, images, true), slug: d.slug, siteHost: new URL(s.url).host });
       this.sqlite
-        .prepare("UPDATE articles SET status = 'ready', title = ?, slug = ?, meta_desc = ?, html = ?, images = ?, score = ?, issues = ?, error = NULL, updated_at = ? WHERE id = ?")
-        .run(d.title, d.slug, d.metaDescription, d.html, JSON.stringify(images), audit.score, JSON.stringify(audit.issues), this.now(), id);
+        .prepare("UPDATE articles SET status = 'ready', title = ?, slug = ?, meta_desc = ?, html = ?, images = ?, fb_text = ?, score = ?, issues = ?, error = NULL, updated_at = ? WHERE id = ?")
+        .run(d.title, d.slug, d.metaDescription, d.html, JSON.stringify(images), d.facebookPost, audit.score, JSON.stringify(audit.issues), this.now(), id);
       this.logger.info({ article: id, score: audit.score }, "article written");
     } catch (e) {
       const msg = e instanceof ClaudeError ? `${CLAUDE_MESSAGES[e.code]}${e.code === "failed" ? " " + e.message : ""}` : "Lỗi không mong đợi khi viết bài.";
@@ -207,8 +211,11 @@ export class WriterService {
   }
 
   /** Edits title/slug/meta/html before publishing; re-scores. */
-  update(websiteId: string, id: string, p: { title?: string; slug?: string; metaDesc?: string; html?: string; images?: ArticleImage[] }): Article {
+  update(websiteId: string, id: string, p: { title?: string; slug?: string; metaDesc?: string; html?: string; images?: ArticleImage[]; fbText?: string }): Article {
     const a = this.get(websiteId, id);
+    // The Facebook text can still be edited after the WordPress publish (to post again).
+    if (p.fbText !== undefined) this.sqlite.prepare("UPDATE articles SET fb_text = ? WHERE id = ?").run(p.fbText.trim().slice(0, 2000), id);
+    if (Object.keys(p).every((k) => k === "fbText")) return this.get(websiteId, id);
     if (a.status !== "ready") throw new ConflictError("only a written, unpublished article can be edited");
     const title = p.title?.trim() || a.title;
     const slug = p.slug !== undefined ? slugify(p.slug) || a.slug : a.slug;
@@ -241,6 +248,17 @@ export class WriterService {
       .prepare("UPDATE articles SET status = 'published', wp_id = ?, wp_status = ?, wp_link = ?, published_at = ?, updated_at = ? WHERE id = ?")
       .run(r.id, r.status, r.link, now, now, id);
     this.logger.info({ article: id, wpId: r.id, status: r.status }, "article sent to wordpress");
+    // Live post → share on the website's Fanpages with auto-post on (W20). Never fails the publish.
+    if (r.status === "publish" && this.deps.fb) await this.deps.fb.postArticle(id, websiteId, a.fbText || a.metaDesc, r.link, true);
+    return this.get(websiteId, id);
+  }
+
+  /** Manual (re)post of a live article to the website's Fanpages. */
+  async shareOnFacebook(websiteId: string, id: string) {
+    const a = this.get(websiteId, id);
+    if (a.status !== "published" || a.wpStatus !== "publish" || !a.wpLink) throw new ConflictError("article is not live on the website yet");
+    if (!this.deps.fb || !this.deps.fb.pagesFor(websiteId, false).length) throw new FbError("not_configured", "no Facebook Page linked to this website");
+    await this.deps.fb.postArticle(id, websiteId, a.fbText || a.metaDesc, a.wpLink, false);
     return this.get(websiteId, id);
   }
 
@@ -269,6 +287,7 @@ interface Row {
   meta_desc: string;
   html: string;
   images: string;
+  fb_text: string;
   score: number | null;
   issues: string;
   error: string | null;
@@ -280,10 +299,12 @@ interface Row {
   published_at: string | null;
 }
 
-function toArticle(r: Row): Article {
+function toArticle(r: Row, fbPosts: FbPostResult[] = []): Article {
   const images = JSON.parse(r.images || "[]") as ArticleImage[];
   return {
     images,
+    fbText: r.fb_text,
+    fbPosts,
     preview: composeHtml(r.html, images, true),
     id: r.id,
     websiteId: r.website_id,

@@ -34,6 +34,8 @@ export interface AppConfig {
   backupEveryHours: number;
   /** Hours between website health checks (post sync runs every 4th time). 0 = off. */
   siteJobEveryHours: number;
+  /** Meta Graph API version for Facebook Pages (W20). */
+  fbGraphVersion: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -58,5 +60,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     backupKeep: 14,
     backupEveryHours: Number(env.SEO_BACKUP_EVERY_HOURS ?? 24),
     siteJobEveryHours: Number(env.SEO_SITE_JOB_EVERY_HOURS ?? 6),
+    fbGraphVersion: env.SEO_FB_GRAPH_VERSION ?? "v25.0",
   };
 }

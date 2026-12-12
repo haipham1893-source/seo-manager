@@ -17,3 +17,4 @@
 | C13 | 12/12/2026 | Search Console: thêm Đăng nhập Google (OAuth) làm cách chính, service account thành cách phụ (D14) | Sếp không thêm được email service account vào Search Console: lỗi của Google với service account mới |
 | C14 | 12/12/2026 | Thêm W18: trang Tổng quan + cơ hội từ khóa từ Search Console, nối thẳng sang Claude viết bài | Mục "Báo cáo" còn trống; giúp sếp chọn bài cần viết từ dữ liệu thật |
 | C15 | 12/12/2026 | Thêm W19: ảnh cho bài Claude lấy từ thư viện Media sẵn có của web (tự chọn theo từ khóa) + tải ảnh lên; ảnh đại diện + ảnh giữa bài khi đăng | Sếp: bài viết không có ảnh. Web bất động sản cần ảnh dự án thật, ảnh kho chung chung kém liên quan; không phát sinh chi phí |
+| C16 | 12/12/2026 | Thêm W20: tự đăng bài lên Fanpage Facebook (D15) | Sếp muốn viết bài xong đăng luôn lên fanpage; Meta Graph API miễn phí |

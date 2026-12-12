@@ -236,6 +236,32 @@ CREATE INDEX articles_site ON articles(website_id, created_at);
 ALTER TABLE articles ADD COLUMN images TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    id: 7,
+    name: "facebook_pages",
+    sql: `
+-- Facebook Pages (W20); tokens are in the Vault (owner fb_pages/<page_id>).
+CREATE TABLE fb_pages (
+  page_id      TEXT PRIMARY KEY,
+  name         TEXT NOT NULL,
+  picture      TEXT,
+  website_id   TEXT REFERENCES websites(id),
+  auto_post    INTEGER NOT NULL DEFAULT 1,
+  can_post     INTEGER NOT NULL DEFAULT 1,
+  connected_at TEXT NOT NULL
+);
+CREATE TABLE fb_posts (
+  article_id TEXT NOT NULL,
+  page_id    TEXT NOT NULL,
+  post_id    TEXT,
+  error      TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX fb_posts_article ON fb_posts(article_id);
+-- Short Facebook post Claude writes with the article.
+ALTER TABLE articles ADD COLUMN fb_text TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;
