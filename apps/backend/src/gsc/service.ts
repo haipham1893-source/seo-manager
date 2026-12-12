@@ -3,9 +3,12 @@ import type Database from "better-sqlite3";
 import type { Logger } from "pino";
 import { ConflictError, NotFoundError, type WebsitesRepo } from "../repos/websites.js";
 import type { Vault } from "../security/vault.js";
-import { GscClient, GscError, matchProperty, parseServiceAccount } from "./google.js";
+import { randomToken } from "@seo/core";
+import { GscClient, GscError, matchProperty, oauthAuthUrl, oauthExchange, parseServiceAccount } from "./google.js";
 
 const SECRET = ["app", "gsc", "service_account"] as const;
+const OAUTH_CLIENT = ["app", "gsc", "oauth_client"] as const; // {client_id, client_secret}
+const OAUTH_TOKEN = ["app", "gsc", "oauth_refresh"] as const; // {refresh_token, email}
 
 export interface KeywordRow {
   id: string;
@@ -38,10 +41,63 @@ export class GscService {
     return new Date(this.nowMs() - offsetDays * 86_400_000).toISOString().slice(0, 10);
   }
 
+  /** OAuth "state" values waiting for Google's redirect: single use, 10 minutes. */
+  private readonly pending = new Map<string, { redirectUri: string; exp: number }>();
+
+  private oauthClientCreds(): { client_id: string; client_secret: string } | null {
+    const raw = this.vault.getSecret(...OAUTH_CLIENT);
+    return raw ? (JSON.parse(raw) as { client_id: string; client_secret: string }) : null;
+  }
+  private oauthToken(): { refresh_token: string; email: string | null } | null {
+    const raw = this.vault.getSecret(...OAUTH_TOKEN);
+    return raw ? (JSON.parse(raw) as { refresh_token: string; email: string | null }) : null;
+  }
+
+  /** Google sign-in (D14) wins over the service account when both exist. */
   private client(): GscClient | null {
+    const oc = this.oauthClientCreds();
+    const ot = this.oauthToken();
+    if (oc && ot) return new GscClient({ ...oc, refresh_token: ot.refresh_token }, this.deps.fetchImpl, this.deps.now);
     const raw = this.vault.getSecret(...SECRET);
     if (!raw) return null;
     return new GscClient(parseServiceAccount(raw), this.deps.fetchImpl, this.deps.now);
+  }
+
+  /** Stores the OAuth client from Google Cloud ("Web application" type). */
+  setOAuthClient(clientId: string, clientSecret: string) {
+    const id = clientId.trim();
+    if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(id)) throw new GscError("bad_client", "client id must end with .apps.googleusercontent.com");
+    this.vault.putSecret(...OAUTH_CLIENT, JSON.stringify({ client_id: id, client_secret: clientSecret.trim() }));
+    this.vault.putSecret(...OAUTH_TOKEN, "");
+  }
+
+  /** URL of Google's consent page. */
+  oauthStart(redirectUri: string): { url: string } {
+    const oc = this.oauthClientCreds();
+    if (!oc) throw new GscError("bad_client", "OAuth client not set");
+    const now = this.nowMs();
+    for (const [k, v] of this.pending) if (v.exp < now) this.pending.delete(k);
+    const state = randomToken(24);
+    this.pending.set(state, { redirectUri, exp: now + 10 * 60_000 });
+    return { url: oauthAuthUrl(oc.client_id, redirectUri, state) };
+  }
+
+  /** Google redirects back here; the state proves it is the flow this app started. */
+  async oauthCallback(code: string, state: string): Promise<{ email: string | null }> {
+    const p = this.pending.get(state);
+    this.pending.delete(state);
+    if (!p || p.exp < this.nowMs()) throw new GscError("auth", "unknown or expired sign-in attempt");
+    const oc = this.oauthClientCreds();
+    if (!oc) throw new GscError("bad_client", "OAuth client not set");
+    const r = await oauthExchange({ clientId: oc.client_id, clientSecret: oc.client_secret, code, redirectUri: p.redirectUri }, this.deps.fetchImpl);
+    this.vault.putSecret(...OAUTH_TOKEN, JSON.stringify({ refresh_token: r.refreshToken, email: r.email }));
+    this.logger.info({ email: r.email }, "search console google sign-in saved");
+    return { email: r.email };
+  }
+
+  removeOAuth() {
+    this.vault.putSecret(...OAUTH_TOKEN, "");
+    this.vault.putSecret(...OAUTH_CLIENT, "");
   }
 
   /** Validate the key by listing properties, then store it encrypted. */
@@ -58,12 +114,22 @@ export class GscService {
   }
 
   async status() {
+    const oc = this.oauthClientCreds();
+    const ot = this.oauthToken();
     const raw = this.vault.getSecret(...SECRET);
-    if (!raw) return { configured: false as const, clientEmail: null, properties: [] as string[], sites: [] as { websiteId: string; name: string; property: string | null }[] };
-    const sa = parseServiceAccount(raw);
-    const props = (await this.client()!.listProperties()).map((p) => p.siteUrl);
+    const mode = oc && ot ? ("oauth" as const) : raw ? ("service_account" as const) : null;
+    const base = { oauthClientSet: !!oc, oauthClientId: oc?.client_id ?? null };
+    if (!mode) return { ...base, configured: false as const, mode, clientEmail: null, properties: [] as string[], sites: [] as { websiteId: string; name: string; property: string | null }[], error: null as string | null };
+    const clientEmail = mode === "oauth" ? ot!.email : parseServiceAccount(raw!).client_email;
+    let props: string[] = [];
+    let error: string | null = null;
+    try {
+      props = (await this.client()!.listProperties()).map((p) => p.siteUrl);
+    } catch (e) {
+      error = e instanceof GscError ? e.code : "unexpected";
+    }
     const sites = this.sites.list().map((s) => ({ websiteId: s.id, name: s.name, property: matchProperty(s.url, props) }));
-    return { configured: true as const, clientEmail: sa.client_email, properties: props, sites };
+    return { ...base, configured: true as const, mode, clientEmail, properties: props, sites, error };
   }
 
   /** Pull data for every website that has a matching property. */

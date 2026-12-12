@@ -11,7 +11,7 @@ const NAV: { id: Page; label: string; icon: string }[] = [
 const SOON = ["Báo cáo"];
 
 export function Shell({ username, onLogout }: { username: string; onLogout: () => void }) {
-  const [page, setPage] = useState<Page>("websites");
+  const [page, setPage] = useState<Page>(window.location.pathname.startsWith("/settings") ? "settings" : "websites");
   const [sys, setSys] = useState<SystemInfo | null>(null);
   useEffect(() => {
     void api<SystemInfo>("/system").then(setSys).catch(() => undefined);

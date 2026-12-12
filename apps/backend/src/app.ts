@@ -48,6 +48,7 @@ const loginBody = z.object({ username: z.string().trim().min(1).max(100), passwo
 const setupBody = loginBody.extend({ code: z.string().trim().min(1).max(100) });
 const wpConnectBody = z.object({ username: z.string().trim().min(1).max(200), appPassword: z.string().trim().min(8).max(200) });
 const gscKeyBody = z.object({ json: z.string().min(50).max(20000) });
+const oauthClientBody = z.object({ clientId: z.string().trim().min(10).max(300), clientSecret: z.string().trim().min(5).max(300) });
 const keywordsBody = z.object({ keywords: z.array(z.string().trim().min(1).max(200)).min(1).max(500) });
 const claudeTokenBody = z.object({ token: z.string().trim().min(20).max(2000) });
 const articleBody = z.object({ keyword: z.string().trim().min(2).max(200), notes: z.string().max(2000).optional() });
@@ -56,7 +57,8 @@ const publishBody = z.object({ status: z.enum(["draft", "publish"]) });
 const passwordBody = z.object({ oldPassword: z.string().min(1).max(500), newPassword: z.string().min(1).max(500) });
 
 export const SESSION_COOKIE = "seo_session";
-const PUBLIC_API = new Set(["/api/health", "/api/auth/state", "/api/auth/login", "/api/auth/setup"]);
+// /api/gsc/oauth/callback is a top-level redirect from Google: the SameSite=Strict cookie is not sent, the single-use state protects it.
+const PUBLIC_API = new Set(["/api/health", "/api/auth/state", "/api/auth/login", "/api/auth/setup", "/api/gsc/oauth/callback"]);
 
 const AUTH_STATUS: Record<AuthError["code"], number> = {
   bad_credentials: 401,
@@ -68,8 +70,10 @@ const AUTH_STATUS: Record<AuthError["code"], number> = {
 
 const GSC_MESSAGES: Record<GscError["code"], string> = {
   bad_key: "File khóa không đúng. Cần file JSON của service account tải từ Google Cloud.",
-  auth: "Google từ chối khóa này, hoặc Search Console chưa được thiết lập.",
-  forbidden: "Service account chưa được thêm làm người dùng của thuộc tính Search Console này.",
+  auth: "Google từ chối, hoặc Search Console chưa được thiết lập.",
+  bad_client: "Client ID / Client secret không đúng. Cần OAuth client loại \"Web application\" (Client ID kết thúc bằng .apps.googleusercontent.com).",
+  revoked: "Quyền truy cập Google đã bị thu hồi hoặc hết hạn. Bấm \"Đăng nhập Google\" lại.",
+  forbidden: "Tài khoản này chưa có quyền xem thuộc tính Search Console này.",
   unreachable: "Không kết nối được tới Google.",
   bad_response: "Google trả về lỗi không mong đợi.",
 };
@@ -217,6 +221,29 @@ export function buildApp(deps: AppDeps) {
     return reply.code(204).send();
   });
   app.post("/api/gsc/sync", async () => gsc.syncAll());
+  // Google sign-in for Search Console (D14). Redirect URI = this site's origin, shown in Settings for Google Cloud.
+  const redirectUri = (req: FastifyRequest) => `${req.protocol}://${req.host}/api/gsc/oauth/callback`;
+  app.put("/api/gsc/oauth/client", async (req, reply) => {
+    const b = oauthClientBody.parse(req.body);
+    gsc.setOAuthClient(b.clientId, b.clientSecret);
+    return reply.code(204).send();
+  });
+  app.post("/api/gsc/oauth/start", async (req) => gsc.oauthStart(redirectUri(req)));
+  app.get<{ Querystring: { code?: string; state?: string; error?: string } }>("/api/gsc/oauth/callback", async (req, reply) => {
+    const q = req.query;
+    if (q.error || !q.code || !q.state) return reply.redirect(`/settings?gsc=${encodeURIComponent(q.error ?? "cancelled")}`);
+    try {
+      await gsc.oauthCallback(q.code, q.state);
+      return reply.redirect("/settings?gsc=ok");
+    } catch (e) {
+      deps.logger.warn({ err: e instanceof Error ? e.message : String(e) }, "google sign-in failed");
+      return reply.redirect(`/settings?gsc=${e instanceof GscError ? e.code : "failed"}`);
+    }
+  });
+  app.delete("/api/gsc/oauth", async (_req, reply) => {
+    gsc.removeOAuth();
+    return reply.code(204).send();
+  });
   app.get<{ Params: { id: string } }>("/api/websites/:id/gsc", async (req) => gsc.siteData(req.params.id));
   app.get<{ Params: { id: string } }>("/api/websites/:id/keywords", async (req) => gsc.keywords(req.params.id));
   app.post<{ Params: { id: string } }>("/api/websites/:id/keywords", async (req, reply) =>

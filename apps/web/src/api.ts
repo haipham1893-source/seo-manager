@@ -49,7 +49,7 @@ export interface PostRow {
   wpId: number; type: string; status: string; title: string; link: string; slug: string; modifiedAt: string;
   wordCount: number; seoTitle: string | null; seoDesc: string | null; score: number; issues: Issue[];
 }
-export interface GscStatus { configured: boolean; clientEmail: string | null; properties: string[]; sites: { websiteId: string; name: string; property: string | null }[] }
+export interface GscStatus { configured: boolean; mode: "oauth" | "service_account" | null; oauthClientSet: boolean; oauthClientId: string | null; error: string | null; clientEmail: string | null; properties: string[]; sites: { websiteId: string; name: string; property: string | null }[] }
 export interface GscDay { date: string; clicks: number; impressions: number; ctr: number; position: number }
 export interface GscSite {
   property: string | null; syncedAt: string | null; daily: GscDay[];
