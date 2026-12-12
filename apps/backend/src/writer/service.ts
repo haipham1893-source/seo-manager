@@ -7,9 +7,11 @@ import type { Vault } from "../security/vault.js";
 import { auditPost, type Issue } from "../wordpress/audit.js";
 import { WpError } from "../wordpress/client.js";
 import type { WordPressService } from "../wordpress/service.js";
-import { SYSTEM_PROMPT, buildPrompt, parseDraft, sanitizeHtml, slugify } from "./prompt.js";
+import { SYSTEM_PROMPT, buildPrompt, composeHtml, mediaQueries, parseDraft, sanitizeHtml, slugify, type ArticleImage } from "./prompt.js";
 
 const TOKEN = ["app", "claude", "oauth_token"] as const;
+
+export class BadImageError extends Error {}
 
 export type ArticleStatus = "writing" | "ready" | "failed" | "published";
 
@@ -23,6 +25,9 @@ export interface Article {
   slug: string;
   metaDesc: string;
   html: string;
+  images: ArticleImage[];
+  /** Body with images, for preview. */
+  preview: string;
   score: number | null;
   issues: Issue[];
   error: string | null;
@@ -155,10 +160,11 @@ export class WriterService {
       });
       const text = await this.runner.run({ prompt, system: SYSTEM_PROMPT, token: this.token() });
       const d = parseDraft(text);
-      const audit = auditPost({ title: d.title, seoTitle: d.title, seoDesc: d.metaDescription, html: d.html, slug: d.slug, siteHost: new URL(s.url).host });
+      const images = a.images.length ? a.images : await this.autoImages(websiteId, a.keyword, d.title);
+      const audit = auditPost({ title: d.title, seoTitle: d.title, seoDesc: d.metaDescription, html: composeHtml(d.html, images, true), slug: d.slug, siteHost: new URL(s.url).host });
       this.sqlite
-        .prepare("UPDATE articles SET status = 'ready', title = ?, slug = ?, meta_desc = ?, html = ?, score = ?, issues = ?, error = NULL, updated_at = ? WHERE id = ?")
-        .run(d.title, d.slug, d.metaDescription, d.html, audit.score, JSON.stringify(audit.issues), this.now(), id);
+        .prepare("UPDATE articles SET status = 'ready', title = ?, slug = ?, meta_desc = ?, html = ?, images = ?, score = ?, issues = ?, error = NULL, updated_at = ? WHERE id = ?")
+        .run(d.title, d.slug, d.metaDescription, d.html, JSON.stringify(images), audit.score, JSON.stringify(audit.issues), this.now(), id);
       this.logger.info({ article: id, score: audit.score }, "article written");
     } catch (e) {
       const msg = e instanceof ClaudeError ? `${CLAUDE_MESSAGES[e.code]}${e.code === "failed" ? " " + e.message : ""}` : "Lỗi không mong đợi khi viết bài.";
@@ -167,18 +173,52 @@ export class WriterService {
     }
   }
 
+  /** Up to 3 images from the site's own Media library matching the keyword (W19). Never fails the article. */
+  private async autoImages(websiteId: string, keyword: string, title: string): Promise<ArticleImage[]> {
+    if (!this.wp.isConnected(websiteId)) return [];
+    const picked = new Map<number, ArticleImage>();
+    try {
+      for (const q of mediaQueries(keyword)) {
+        for (const m of await this.wp.searchMedia(websiteId, q)) {
+          if (picked.size >= 3) break;
+          if (!picked.has(m.id)) picked.set(m.id, { wpId: m.id, url: m.url, thumb: m.thumb, alt: "" });
+        }
+        if (picked.size >= 3) break;
+      }
+    } catch (e) {
+      this.logger.warn({ websiteId, err: e instanceof Error ? e.message : String(e) }, "media search failed");
+    }
+    return [...picked.values()].map((im, i) => ({ ...im, alt: i === 0 ? title : `${keyword} - ảnh ${i + 1}` }));
+  }
+
+  /** Images in the site's Media library, for the picker. */
+  async searchMedia(websiteId: string, q: string) {
+    this.site(websiteId);
+    return this.wp.searchMedia(websiteId, q);
+  }
+
+  /** Uploads one image from the boss's computer to the site's Media library. */
+  async uploadMedia(websiteId: string, p: { filename: string; mime: string; dataBase64: string; alt: string }) {
+    this.site(websiteId);
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(p.mime)) throw new BadImageError("only jpg, png, webp or gif images");
+    const data = Buffer.from(p.dataBase64, "base64");
+    if (data.length > 8 * 1024 * 1024) throw new BadImageError("image larger than 8 MB");
+    return this.wp.uploadMedia(websiteId, p.filename, p.mime, data, p.alt);
+  }
+
   /** Edits title/slug/meta/html before publishing; re-scores. */
-  update(websiteId: string, id: string, p: { title?: string; slug?: string; metaDesc?: string; html?: string }): Article {
+  update(websiteId: string, id: string, p: { title?: string; slug?: string; metaDesc?: string; html?: string; images?: ArticleImage[] }): Article {
     const a = this.get(websiteId, id);
     if (a.status !== "ready") throw new ConflictError("only a written, unpublished article can be edited");
     const title = p.title?.trim() || a.title;
     const slug = p.slug !== undefined ? slugify(p.slug) || a.slug : a.slug;
     const metaDesc = p.metaDesc !== undefined ? p.metaDesc.trim() : a.metaDesc;
     const html = p.html !== undefined ? sanitizeHtml(p.html) : a.html;
-    const audit = auditPost({ title, seoTitle: title, seoDesc: metaDesc, html, slug, siteHost: new URL(this.site(websiteId).url).host });
+    const images = p.images ?? a.images;
+    const audit = auditPost({ title, seoTitle: title, seoDesc: metaDesc, html: composeHtml(html, images, true), slug, siteHost: new URL(this.site(websiteId).url).host });
     this.sqlite
-      .prepare("UPDATE articles SET title = ?, slug = ?, meta_desc = ?, html = ?, score = ?, issues = ?, updated_at = ? WHERE id = ?")
-      .run(title, slug, metaDesc, html, audit.score, JSON.stringify(audit.issues), this.now(), id);
+      .prepare("UPDATE articles SET title = ?, slug = ?, meta_desc = ?, html = ?, images = ?, score = ?, issues = ?, updated_at = ? WHERE id = ?")
+      .run(title, slug, metaDesc, html, JSON.stringify(images), audit.score, JSON.stringify(audit.issues), this.now(), id);
     return this.get(websiteId, id);
   }
 
@@ -187,7 +227,15 @@ export class WriterService {
     const a = this.get(websiteId, id);
     if (a.status !== "ready") throw new ConflictError(a.status === "published" ? "article already sent to WordPress" : "article is not written yet");
     if (!this.wp.isConnected(websiteId)) throw new WpError("auth", "website is not connected to WordPress");
-    const r = await this.wp.createPost(websiteId, { title: a.title, slug: a.slug, html: a.html, excerpt: a.metaDesc, status, metaDescription: a.metaDesc });
+    const r = await this.wp.createPost(websiteId, {
+      title: a.title,
+      slug: a.slug,
+      html: composeHtml(a.html, a.images, false),
+      excerpt: a.metaDesc,
+      status,
+      metaDescription: a.metaDesc,
+      featuredMedia: a.images[0]?.wpId,
+    });
     const now = this.now();
     this.sqlite
       .prepare("UPDATE articles SET status = 'published', wp_id = ?, wp_status = ?, wp_link = ?, published_at = ?, updated_at = ? WHERE id = ?")
@@ -220,6 +268,7 @@ interface Row {
   slug: string;
   meta_desc: string;
   html: string;
+  images: string;
   score: number | null;
   issues: string;
   error: string | null;
@@ -232,7 +281,10 @@ interface Row {
 }
 
 function toArticle(r: Row): Article {
+  const images = JSON.parse(r.images || "[]") as ArticleImage[];
   return {
+    images,
+    preview: composeHtml(r.html, images, true),
     id: r.id,
     websiteId: r.website_id,
     keyword: r.keyword,

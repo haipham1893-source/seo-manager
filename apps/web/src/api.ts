@@ -14,6 +14,7 @@ const MESSAGES: Record<string, string> = {
   invalid_url: "Địa chỉ website không hợp lệ (cần bắt đầu bằng https:// hoặc http://).",
   invalid_input: "Dữ liệu chưa hợp lệ.",
   unauthorized: "Phiên đăng nhập đã hết, hãy đăng nhập lại.",
+  bad_image: "Chỉ nhận ảnh jpg, png, webp, gif và tối đa 8 MB.",
 };
 
 
@@ -57,9 +58,11 @@ export interface GscSite {
   topQueries: { query: string; clicks: number; impressions: number; ctr: number; position: number }[];
 }
 export interface KeywordRow { id: string; keyword: string; position: number | null; positionDate: string | null; change7d: number | null; clicks28d: number; impressions28d: number; history: { date: string; position: number }[] }
+export interface ArticleImage { wpId: number; url: string; thumb: string; alt: string }
+export interface WpMedia { id: number; url: string; thumb: string; alt: string; title: string }
 export interface Article {
   id: string; websiteId: string; keyword: string; notes: string; status: "writing" | "ready" | "failed" | "published";
-  title: string; slug: string; metaDesc: string; html: string; score: number | null; issues: Issue[]; error: string | null;
+  title: string; slug: string; metaDesc: string; html: string; images: ArticleImage[]; preview: string; score: number | null; issues: Issue[]; error: string | null;
   wpId: number | null; wpStatus: string | null; wpLink: string | null; createdAt: string; updatedAt: string; publishedAt: string | null;
 }
 export interface SiteOverview {

@@ -3,7 +3,7 @@ import type { Logger } from "pino";
 import { NotFoundError, type WebsitesRepo } from "../repos/websites.js";
 import type { Vault } from "../security/vault.js";
 import { auditPost, type Issue } from "./audit.js";
-import { WpClient, WpError, type NewPost } from "./client.js";
+import { WpClient, WpError, type NewPost, type WpMedia } from "./client.js";
 import { checkHealth, type SslChecker } from "./health.js";
 
 const SECRET = "wp_app_password";
@@ -205,5 +205,13 @@ export class WordPressService {
 
   isConnected(id: string): boolean {
     return !!this.sqlite.prepare("SELECT 1 FROM wp_connections WHERE website_id = ?").get(id);
+  }
+
+  async searchMedia(id: string, q: string): Promise<WpMedia[]> {
+    return this.client(id).searchMedia(q);
+  }
+
+  async uploadMedia(id: string, filename: string, mime: string, data: Buffer, alt: string): Promise<WpMedia> {
+    return this.client(id).uploadMedia(filename, mime, data, alt);
   }
 }

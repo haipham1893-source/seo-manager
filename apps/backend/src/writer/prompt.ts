@@ -68,3 +68,39 @@ export function sanitizeHtml(html: string): string {
     .replace(/<\/?h1[^>]*>/gi, (t) => t.replace(/h1/i, "h2"))
     .trim();
 }
+
+export interface ArticleImage {
+  wpId: number;
+  url: string;
+  thumb: string;
+  alt: string;
+}
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const figure = (im: ArticleImage) => `<figure class="wp-block-image size-large"><img src="${esc(im.url)}" alt="${esc(im.alt)}" class="wp-image-${im.wpId}"/></figure>`;
+
+/**
+ * Puts images into the article body: one before the 1st, 3rd, 5th… <h2> (after the intro, then every other section).
+ * withFeatured=false when publishing (the theme shows the featured image itself).
+ */
+export function composeHtml(html: string, images: ArticleImage[], withFeatured: boolean): string {
+  const inline = withFeatured ? images : images.slice(1);
+  if (!inline.length) return html;
+  const parts = html.split(/(?=<h2[\s>])/i);
+  let n = 0;
+  const out = parts.map((part, i) => (i > 0 && i % 2 === 1 && n < inline.length ? figure(inline[n++]!) + part : part));
+  let res = out.join("");
+  while (n < inline.length) res += figure(inline[n++]!);
+  return res;
+}
+
+/** Search terms from a keyword, most specific first: full phrase, then shorter prefixes and suffixes (≥ 2 words). */
+export function mediaQueries(keyword: string): string[] {
+  const w = keyword.trim().split(/\s+/).filter((x) => !/^\d{4}$/.test(x));
+  const out = new Set<string>([w.join(" ")]);
+  for (let n = w.length - 1; n >= 2; n--) {
+    out.add(w.slice(0, n).join(" "));
+    out.add(w.slice(w.length - n).join(" "));
+  }
+  return [...out].filter(Boolean);
+}

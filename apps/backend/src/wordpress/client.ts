@@ -177,17 +177,62 @@ export class WpClient {
   /** Creates a NEW post (never edits an existing one). */
   async createPost(p: NewPost): Promise<{ id: number; link: string; status: string }> {
     const meta = p.metaDescription ? { _yoast_wpseo_metadesc: p.metaDescription, rank_math_description: p.metaDescription } : undefined;
-    let r = await this.req("/wp/v2/posts", true, { title: p.title, slug: p.slug, content: p.html, excerpt: p.excerpt, status: p.status, ...(meta ? { meta } : {}) });
+    const base = { title: p.title, slug: p.slug, content: p.html, excerpt: p.excerpt, status: p.status, ...(p.featuredMedia ? { featured_media: p.featuredMedia } : {}) };
+    let r = await this.req("/wp/v2/posts", true, { ...base, ...(meta ? { meta } : {}) });
     // Sites that do not register those meta keys answer 400: retry without them.
-    if (r.status === 400 && meta) r = await this.req("/wp/v2/posts", true, { title: p.title, slug: p.slug, content: p.html, excerpt: p.excerpt, status: p.status });
+    if (r.status === 400 && meta) r = await this.req("/wp/v2/posts", true, base);
     if (r.status === 401 || r.status === 403) await this.authFail(r, "create post");
     if (!r.ok) throw new WpError("bad_response", `create post answered ${r.status}`);
     const j = (await r.json()) as { id: number; link: string; status: string };
     return { id: j.id, link: j.link, status: j.status };
   }
+
+  /** Images in the site's Media library matching the words (title, caption, alt, file name). */
+  async searchMedia(search: string, perPage = 20): Promise<WpMedia[]> {
+    const r = await this.req(`/wp/v2/media?media_type=image&per_page=${perPage}&search=${encodeURIComponent(search)}&_fields=id,source_url,alt_text,title,media_details`);
+    if (r.status === 401 || r.status === 403) await this.authFail(r, "media");
+    if (!r.ok) throw new WpError("bad_response", `media answered ${r.status}`);
+    return ((await r.json()) as RawMedia[]).map(toMedia);
+  }
+
+  /** Uploads an image to the Media library and sets its alt text. */
+  async uploadMedia(filename: string, mime: string, data: Buffer, alt: string): Promise<WpMedia> {
+    await this.siteInfo();
+    const auth = "Basic " + Buffer.from(`${this.o.username.trim()}:${this.o.password.replace(/\s+/g, "")}`).toString("base64");
+    const safe = filename.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]+/g, "-").slice(-80) || "anh.jpg";
+    let r: Response;
+    try {
+      r = await this.f(this.url("/wp/v2/media"), {
+        method: "POST",
+        headers: { authorization: auth, "content-type": mime, "content-disposition": `attachment; filename="${safe}"`, accept: "application/json", "user-agent": "SEO-Manager/1.0" },
+        body: new Uint8Array(data),
+        redirect: "manual",
+        signal: AbortSignal.timeout(120_000),
+      });
+    } catch (e) {
+      throw new WpError("unreachable", e instanceof Error ? e.message : String(e));
+    }
+    if (r.status === 401 || r.status === 403) await this.authFail(r, "upload");
+    if (!r.ok) throw new WpError("bad_response", `upload answered ${r.status}`);
+    const m = toMedia((await r.json()) as RawMedia);
+    if (alt) {
+      const u = await this.req(`/wp/v2/media/${m.id}`, true, { alt_text: alt });
+      if (u.ok) m.alt = alt;
+    }
+    return m;
+  }
+}
+
+export interface WpMedia {
+  id: number;
+  url: string;
+  thumb: string;
+  alt: string;
+  title: string;
 }
 
 export interface NewPost {
+  featuredMedia?: number;
   title: string;
   slug: string;
   html: string;
@@ -230,4 +275,23 @@ function decode(s: string): string {
 
 function decodeURIComponentSafe(s: string): string {
   return s; // keep %xx so the audit can flag accented slugs
+}
+
+interface RawMedia {
+  id: number;
+  source_url: string;
+  alt_text?: string;
+  title?: { rendered?: string; raw?: string };
+  media_details?: { sizes?: Record<string, { source_url: string }> };
+}
+
+function toMedia(m: RawMedia): WpMedia {
+  const sizes = m.media_details?.sizes ?? {};
+  return {
+    id: m.id,
+    url: m.source_url,
+    thumb: (sizes.medium ?? sizes.thumbnail ?? sizes.medium_large)?.source_url ?? m.source_url,
+    alt: decode(m.alt_text ?? ""),
+    title: decode(m.title?.raw ?? m.title?.rendered ?? ""),
+  };
 }

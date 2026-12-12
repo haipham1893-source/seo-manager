@@ -19,7 +19,7 @@ import { WordPressService } from "./wordpress/service.js";
 import { GscError } from "./gsc/google.js";
 import { GscService } from "./gsc/service.js";
 import { ClaudeError, CliClaudeRunner, type ClaudeRunner } from "./claude/runner.js";
-import { CLAUDE_MESSAGES, WriterService } from "./writer/service.js";
+import { BadImageError, CLAUDE_MESSAGES, WriterService } from "./writer/service.js";
 import { OverviewService } from "./reports/overview.js";
 
 export interface AppDeps {
@@ -53,7 +53,9 @@ const oauthClientBody = z.object({ clientId: z.string().trim().min(10).max(300),
 const keywordsBody = z.object({ keywords: z.array(z.string().trim().min(1).max(200)).min(1).max(500) });
 const claudeTokenBody = z.object({ token: z.string().trim().min(20).max(2000) });
 const articleBody = z.object({ keyword: z.string().trim().min(2).max(200), notes: z.string().max(2000).optional() });
-const articlePatch = z.object({ title: z.string().max(300).optional(), slug: z.string().max(200).optional(), metaDesc: z.string().max(500).optional(), html: z.string().max(400_000).optional() });
+const articleImage = z.object({ wpId: z.number().int().positive(), url: z.string().url().max(2000), thumb: z.string().max(2000), alt: z.string().max(300) });
+const articlePatch = z.object({ title: z.string().max(300).optional(), slug: z.string().max(200).optional(), metaDesc: z.string().max(500).optional(), html: z.string().max(400_000).optional(), images: z.array(articleImage).max(10).optional() });
+const uploadBody = z.object({ filename: z.string().min(1).max(200), mime: z.string().max(50), dataBase64: z.string().min(10), alt: z.string().max(300).default("") });
 const publishBody = z.object({ status: z.enum(["draft", "publish"]) });
 const passwordBody = z.object({ oldPassword: z.string().min(1).max(500), newPassword: z.string().min(1).max(500) });
 
@@ -134,6 +136,7 @@ export function buildApp(deps: AppDeps) {
     if (err instanceof AuthError) return reply.code(AUTH_STATUS[err.code]).send({ error: err.code });
     if (err instanceof GscError) return reply.code(422).send({ error: `gsc_${err.code}`, message: GSC_MESSAGES[err.code] });
     if (err instanceof ClaudeError) return reply.code(422).send({ error: `claude_${err.code}`, message: CLAUDE_MESSAGES[err.code] });
+    if (err instanceof BadImageError) return reply.code(400).send({ error: "bad_image" });
     if (err instanceof WpError) return reply.code(422).send({ error: `wp_${err.code}`, message: WP_MESSAGES[err.code] });
     if (err instanceof NotFoundError) return reply.code(404).send({ error: "not_found", message: err.message });
     if (err instanceof ConflictError) return reply.code(409).send({ error: "conflict", message: err.message });
@@ -278,6 +281,10 @@ export function buildApp(deps: AppDeps) {
   app.post<AP>("/api/websites/:id/articles/:aid/rewrite", async (req, reply) => reply.code(202).send(writerSvc.rewrite(req.params.id, req.params.aid)));
   app.post<AP>("/api/websites/:id/articles/:aid/publish", async (req) =>
     writerSvc.publish(req.params.id, req.params.aid, publishBody.parse(req.body).status));
+  app.get<{ Params: { id: string }; Querystring: { q?: string } }>("/api/websites/:id/media", async (req) =>
+    writerSvc.searchMedia(req.params.id, String(req.query.q ?? "").slice(0, 100)));
+  app.post<{ Params: { id: string } }>("/api/websites/:id/media", { bodyLimit: 12 * 1024 * 1024 }, async (req, reply) =>
+    reply.code(201).send(await writerSvc.uploadMedia(req.params.id, uploadBody.parse(req.body))));
   app.delete<AP>("/api/websites/:id/articles/:aid", async (req, reply) => {
     writerSvc.remove(req.params.id, req.params.aid);
     return reply.code(204).send();

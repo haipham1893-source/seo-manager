@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, errText, type Article } from "../api";
+import { api, errText, type Article, type ArticleImage, type WpMedia } from "../api";
 import { ScoreBadge, fmtTime } from "./ui";
 
 const STATUS: Record<Article["status"], string> = { writing: "Claude đang viết…", ready: "Đã viết, chưa đăng", failed: "Lỗi", published: "Đã gửi lên WordPress" };
@@ -220,17 +220,110 @@ function ArticleView({ a, siteId, wpConnected, onBack, onChange, onRemoved }: {
             </> : <>
               <div className="small muted">/{a.slug}</div>
               <p className="muted" style={{ margin: 0 }}>{a.metaDesc}</p>
-              <article className="article" dangerouslySetInnerHTML={{ __html: a.html }} />
+              <article className="article" dangerouslySetInnerHTML={{ __html: a.preview }} />
             </>}
           </div>
+          <div className="stack">
+          <ImagesPanel a={a} siteId={siteId} onChange={onChange} />
           <div className="card stack">
             <h3 style={{ margin: 0 }}>Chấm điểm SEO</h3>
             <ul className="issues">
               {a.issues.length === 0 ? <li className="ok">Đạt hết các tiêu chí</li> : a.issues.map((i) => <li key={i.code} className={i.severity}>{i.message}</li>)}
             </ul>
           </div>
+          </div>
         </div>
       )}
+    </div>
+  );
+}
+
+const toBase64 = (f: File) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(",")[1] ?? "");
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(f);
+  });
+
+/** Images of an article (W19): first = featured image; pick from the site's Media library or upload. */
+function ImagesPanel({ a, siteId, onChange }: { a: Article; siteId: string; onChange: (a: Article) => void }) {
+  const editable = a.status === "ready";
+  const [q, setQ] = useState(a.keyword);
+  const [results, setResults] = useState<WpMedia[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [alts, setAlts] = useState<Record<number, string>>({});
+
+  const save = async (images: ArticleImage[]) => {
+    setErr(null);
+    try {
+      onChange(await api<Article>(`/websites/${siteId}/articles/${a.id}`, { method: "PATCH", body: JSON.stringify({ images }) }));
+    } catch (e) {
+      setErr(errText(e));
+    }
+  };
+  const search = async () => {
+    setBusy("search"); setErr(null);
+    try { setResults(await api<WpMedia[]>(`/websites/${siteId}/media?q=${encodeURIComponent(q)}`)); } catch (e) { setErr(errText(e)); } finally { setBusy(null); }
+  };
+  const add = (m: WpMedia) => {
+    if (a.images.some((i) => i.wpId === m.id) || a.images.length >= 6) return;
+    void save([...a.images, { wpId: m.id, url: m.url, thumb: m.thumb, alt: m.alt || (a.images.length === 0 ? a.title : `${a.keyword} - ảnh ${a.images.length + 1}`) }]);
+  };
+  const upload = async (f: File) => {
+    setBusy("upload"); setErr(null);
+    try {
+      const alt = a.images.length === 0 ? a.title : `${a.keyword} - ảnh ${a.images.length + 1}`;
+      const m = await api<WpMedia>(`/websites/${siteId}/media`, { method: "POST", body: JSON.stringify({ filename: f.name, mime: f.type, dataBase64: await toBase64(f), alt }) });
+      add({ ...m, alt });
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const move = (i: number) => void save([a.images[i]!, ...a.images.filter((_, k) => k !== i)]);
+  const remove = (i: number) => void save(a.images.filter((_, k) => k !== i));
+  const saveAlt = (i: number) => {
+    const v = alts[a.images[i]!.wpId];
+    if (v === undefined || v === a.images[i]!.alt) return;
+    void save(a.images.map((im, k) => (k === i ? { ...im, alt: v } : im)));
+  };
+
+  return (
+    <div className="card stack">
+      <h3 style={{ margin: 0 }}>Ảnh ({a.images.length})</h3>
+      {a.images.length === 0 && <p className="small muted" style={{ margin: 0 }}>Chưa có ảnh. Tìm trong thư viện ảnh của web hoặc tải ảnh lên.</p>}
+      {a.images.map((im, i) => (
+        <div key={im.wpId} className="img-row">
+          <img src={im.thumb || im.url} alt="" />
+          <div className="stack" style={{ gap: 4, flex: 1 }}>
+            <span className="small strong">{i === 0 ? "Ảnh đại diện" : `Ảnh trong bài ${i}`}</span>
+            <input className="small" value={alts[im.wpId] ?? im.alt} disabled={!editable} onChange={(e) => setAlts((m) => ({ ...m, [im.wpId]: e.target.value }))} onBlur={() => saveAlt(i)} title="Mô tả ảnh (alt)" />
+            {editable && <div className="row">
+              {i > 0 && <button className="btn small" onClick={() => move(i)}>Làm ảnh đại diện</button>}
+              <button className="btn small ghost danger" onClick={() => remove(i)}>Bỏ</button>
+            </div>}
+          </div>
+        </div>
+      ))}
+      {editable && <>
+        <div className="row">
+          <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void search()} placeholder="Tìm ảnh trong thư viện web" />
+          <button className="btn small" onClick={() => void search()} disabled={!!busy}>{busy === "search" ? "…" : "Tìm"}</button>
+        </div>
+        {results && (results.length === 0 ? <p className="small muted" style={{ margin: 0 }}>Không thấy ảnh nào. Thử từ ngắn hơn (vd: tên dự án).</p> : (
+          <div className="img-grid">
+            {results.map((m) => {
+              const used = a.images.some((i) => i.wpId === m.id);
+              return <button key={m.id} className={`img-pick ${used ? "used" : ""}`} onClick={() => add(m)} title={m.title}><img src={m.thumb} alt="" /></button>;
+            })}
+          </div>
+        ))}
+        <label className="btn small file">{busy === "upload" ? "Đang tải lên…" : "Tải ảnh từ máy lên"}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} /></label>
+      </>}
+      {err && <p className="error">{err}</p>}
     </div>
   );
 }

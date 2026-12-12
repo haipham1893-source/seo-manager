@@ -228,6 +228,14 @@ CREATE TABLE articles (
 CREATE INDEX articles_site ON articles(website_id, created_at);
 `,
   },
+  {
+    id: 6,
+    name: "article_images",
+    sql: `
+-- Images chosen from the site's Media library (W19): [{wpId, url, thumb, alt}], first = featured image.
+ALTER TABLE articles ADD COLUMN images TEXT NOT NULL DEFAULT '[]';
+`,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.id;
